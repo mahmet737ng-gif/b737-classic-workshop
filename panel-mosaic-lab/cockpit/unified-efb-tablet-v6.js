@@ -1,10 +1,10 @@
 /* One shared Unified trainer, two independent EFB surfaces. */
 (function(win,doc){
  'use strict';
- const JEPP='https://mahmet737ng-gif.github.io/b737-classic-workshop/protected/jeppiran/';
+ const JEPP='../../protected/jeppiran/';
  const JEPP_ORIGIN='https://mahmet737ng-gif.github.io';
- const PILOT='https://mahmet737ng-gif.github.io/b737-classic-workshop/protected/pilotyar/';
- const QRH='https://mahmet737ng-gif.github.io/b737-classic-workshop/panel-mosaic-lab/calculator/';
+ const PILOT='../../protected/pilotyar/';
+ const QRH='../calculator/';
  const seats=[['CAPT','captain',[.015,.605,.367,.389]],['FO','fo-outer',[.415,.528,.585,.46]]];
  // Measured native 2100-unit MIP geometry: Conventional FO EHSI ends at
  // x1827.88; unshifted FO tablet begins x1784.45. Add only 48 native units
@@ -14,10 +14,37 @@
  const create=(tag,cls,label,parent)=>{const e=doc.createElement(tag);if(cls)e.className=cls;if(label)e.textContent=label;parent?.append(e);return e;};
  const button=(parent,cls,label,fn)=>{const b=create('button',cls,label,parent);b.type='button';b.addEventListener('click',fn);return b;};
  const native=()=>win.B737UnifiedGroundServicesV1;
+ const groundAvailable=()=>native()?.available?.()===true;
  const clock=(parent,cls)=>{const el=create('time',cls,'',parent);el.dataset.efbClock='true';updateClock(el);return el;};
  function updateClock(el){const now=new Date();const label=now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UTC';if(el.textContent!==label)el.textContent=label;el.dateTime=now.toISOString();}
  function refreshClocks(){for(const el of doc.querySelectorAll('[data-efb-clock]'))updateClock(el);}
  let mounted=false;
+ // The welcome gate owns startup priority. Only once the full simulator
+ // has entered do hidden app windows receive a staged background navigation.
+ // Keep at most one background load in flight; a pilot's explicit selection
+ // is never queued behind a background app.
+ const warmQueue=[];let warmRunning=false,warmArmed=false;
+ function scheduleWarm(){
+  if(warmArmed||warmRunning||!warmQueue.length)return;
+  if(doc.documentElement?.dataset?.unifiedWelcome!=='entered')return;
+  warmArmed=true;
+  win.setTimeout(()=>{
+   const next=()=>{
+    warmArmed=false;
+    const job=warmQueue.shift();if(!job)return;
+    warmRunning=true;
+    Promise.resolve(job()).catch(()=>{}).finally(()=>{warmRunning=false;scheduleWarm();});
+   };
+   if(typeof win.requestIdleCallback==='function')win.requestIdleCallback(next,{timeout:4500});else next();
+  },1800);
+ }
+ function afterWelcome(){
+  if(doc.documentElement?.dataset?.unifiedWelcome==='entered'){scheduleWarm();return;}
+  const observer=new MutationObserver(()=>{
+   if(doc.documentElement?.dataset?.unifiedWelcome==='entered'){observer.disconnect();scheduleWarm();}
+  });
+  observer.observe(doc.documentElement,{attributes:true,attributeFilter:['data-unified-welcome']});
+ }
  const tabletRenders=new Set(),positionFrames=new Map();
  let scenarioGeneration=0;
  win.addEventListener('b737:flight-scenario-loaded',()=>{scenarioGeneration++;});
@@ -77,12 +104,18 @@
    const scale=Math.min(w/768,h/512);
    screen.style.transform='translate3d('+((w-768*scale)/2)+'px,'+((h-512*scale)/2)+'px,0) scale('+scale+')';};
   new ResizeObserver(layout).observe(glass);layout();
-  let page='home',lastStatus='',serviceRows,tanks,error,positionFrame=null,appFrame=null,nativeRelease=null;
+  let page='home',lastStatus='',serviceRows,tanks,error,appFrame=null,nativeRelease=null;
+  const appFrames=new Map();
   const bar=create('div','efb-screen-bar','',screen);
   const homeButton=button(bar,'efb-home-button','Home',()=>choose('home'));
-  const appTitle=create('strong','efb-app-title',seat+' EFB',bar);clock(bar,'efb-clock');
+  const appTitle=create('strong','efb-app-title','IR-MCI',bar);clock(bar,'efb-clock');
   const homeScreen=create('section','efb-home-screen','',screen);makeIcons(homeScreen,choose);
+  const groundIcon=homeScreen.querySelector('.efb-app-icon.ground');
   const appContent=create('section','efb-app-content','',screen);appContent.dataset.efbAppLocal='true';
+  // A mounted iframe must never be moved between DOM parents: doing so
+  // destroys its browsing context in WebKit and Chromium. Keep three app
+  // windows fixed in a stable, sized layer even while the EFB is on Home.
+  const appLayer=create('section','efb-app-layer','',screen);appLayer.dataset.efbAppLocal='true';appLayer.inert=true;appLayer.setAttribute('aria-hidden','true');
   const gesture=button(screen,'efb-gesture-bar','',()=>choose('home'));gesture.setAttribute('aria-label','Return to EFB home');
   // App controls and iframe own their local gestures; Home remains in native camera.
   appContent.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
@@ -114,7 +147,9 @@
   guardHomeGestures(screen);
   win.B737EfbNativeSettingsV1?.register?.(seat,choose);
   choose('home');
-  tabletRenders.add(renderGround);
+  for(const key of ['jepp','pilot','qrh'])warmQueue.push(()=>ensureApp(key).settled);
+  scheduleWarm();
+  renderGround();tabletRenders.add(renderGround);
   return {shell,stow:v=>{
    // Stow is a physical visibility change, not the Home gesture. Keep each
    // self-contained iframe and its live session at the original glass size.
@@ -123,21 +158,40 @@
    shell.inert=v;shell.setAttribute('aria-hidden',String(v));
   }};
  function choose(key){
+    if(key==='ground'&&!groundAvailable())return;
     if(key===page&&key==='failures'&&nativeRelease)return;
     if(nativeRelease){const release=nativeRelease;nativeRelease=null;release();}
-    if(positionFrame){positionFrames.delete(positionFrame);positionFrame=null;}
     if(appFrame){win.B737UnifiedPinchV1?.detachEfb?.(appFrame);appFrame=null;}
+    for(const {frame} of appFrames.values()){frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');}
   page=key;holder.dataset.efbPage=key;screen.dataset.efbHome=String(key==='home');lastStatus='';serviceRows=null;tanks=null;error=null;
-    appContent.replaceChildren();appContent.scrollTop=0;homeScreen.hidden=key!=='home';appContent.hidden=key==='home';homeButton.hidden=key==='home';gesture.disabled=key==='home';
-    appTitle.textContent={home:seat+' EFB',jepp:'JeppIran',pilot:'PilotYar 737',qrh:'QRH Calculator',ground:'Ground Services',settings:'Settings',customization:'Customization',failures:'Failures'}[key];
-    if(key==='jepp'){
-     const frame=create('iframe','efb-jepp-frame','',appContent);frame.title='JeppIran chart application';frame.referrerPolicy='no-referrer';frame.setAttribute('allow',"geolocation 'none'");appFrame=frame;positionFrame=frame;positionFrames.set(frame,false);frame.src=JEPP;
-    }else if(key==='pilot'){
-     const frame=create('iframe','efb-pilot-frame','',appContent);frame.title='PilotYar 737 secure application';frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin');frame.setAttribute('allow',"geolocation 'none'");appFrame=frame;frame.src=PILOT;
-    }else if(key==='qrh'){
-     const frame=create('iframe','efb-qrh-frame','',appContent);frame.title='B737 Classic QRH Calculator';frame.referrerPolicy='no-referrer';frame.setAttribute('allow',"geolocation 'none'");appFrame=frame;frame.addEventListener('load',()=>win.B737UnifiedPinchV1?.attachEfbQrh?.(frame));frame.src=QRH;
+    const external=['jepp','pilot','qrh'].includes(key);
+    appContent.replaceChildren();appContent.scrollTop=0;homeScreen.hidden=key!=='home';appContent.hidden=key==='home'||external;homeButton.hidden=key==='home';gesture.disabled=key==='home';
+    appLayer.dataset.active=String(external);appLayer.inert=!external;appLayer.setAttribute('aria-hidden',String(!external));
+    appTitle.textContent={home:'IR-MCI',jepp:'JeppIran',pilot:'PilotYar 737',qrh:'QRH Calculator',ground:'Ground Services',settings:'Settings',customization:'Customization',failures:'Failures'}[key];
+    if(external){
+     const app=ensureApp(key);appFrame=app.frame;appFrame.dataset.active='true';appFrame.inert=false;appFrame.setAttribute('aria-hidden','false');
+     if(key==='qrh'&&app.loaded)win.B737UnifiedPinchV1?.attachEfbQrh?.(appFrame);
     }else if(key==='ground')buildGround(appContent);
     else if(key==='settings'||key==='failures'||key==='customization')nativeRelease=win.B737EfbNativeSettingsV1?.open?.(key,appContent,seat,()=>choose('home'),bar)||null;
+   }
+   function ensureApp(key){
+    const existing=appFrames.get(key);
+    if(existing)return existing;
+    const frame=create('iframe','efb-'+key+'-frame','');
+    frame.title={jepp:'JeppIran chart application',pilot:'PilotYar 737 secure application',qrh:'B737 Classic QRH Calculator'}[key];
+    frame.referrerPolicy='no-referrer';frame.setAttribute('allow',"geolocation 'none'");frame.loading='eager';frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');
+    if(key==='pilot')frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    if(key==='jepp')positionFrames.set(frame,false);
+    let settle;const app={frame,loaded:false,settled:new Promise(resolve=>{settle=resolve;})};appFrames.set(key,app);
+    // A failed/unavailable network service must not pin the background queue.
+    // The window still remains intact; the foreground pilot can navigate it.
+    const timer=win.setTimeout(settle,12000);
+    frame.addEventListener('load',()=>{
+     app.loaded=true;win.clearTimeout(timer);settle();
+     if(key==='qrh'&&page==='qrh'&&appFrame===frame)win.B737UnifiedPinchV1?.attachEfbQrh?.(frame);
+    });
+    frame.src={jepp:JEPP,pilot:PILOT,qrh:QRH}[key];appLayer.append(frame);
+    return app;
    }
    function buildGround(host){
     create('h3','','Ground Service',host);serviceRows={};
@@ -153,7 +207,7 @@
      const meter=create('meter','efb-fuel-meter','',row);meter.min=0;meter.max=1;meter.value=0;meter.setAttribute('aria-label',title+' fuel quantity');
      const input=create('input','efb-fuel-input','',row);input.type='number';input.min='0';input.step='1';input.inputMode='decimal';input.setAttribute('aria-label',title+' fuel kilograms');
      const cap=create('span','efb-fuel-capacity','',row);
-     const commit=()=>{if(!input.disabled){native()?.setTankQuantity?.(id,input.value);input.dataset.editing='no';renderGround(true);}};
+     const commit=()=>{if(page==='ground'&&input.isConnected&&!input.disabled&&groundAvailable()){native()?.setTankQuantity?.(id,input.value);input.dataset.editing='no';renderGround(true);}};
      input.addEventListener('input',()=>{input.dataset.editing='yes';});input.addEventListener('change',commit);
      input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commit();input.blur();}});
      tanks[id]={input,meter,cap};
@@ -162,6 +216,9 @@
   const doorsSlot=create('section','efb-doors-slot','',host);win.B737EfbDoorsV1?.mount?.(doorsSlot);
    }
    function renderGround(force=false){
+    const allowed=groundAvailable();
+    if(groundIcon){groundIcon.disabled=!allowed;groundIcon.setAttribute('aria-disabled',String(!allowed));groundIcon.title=allowed?'Ground Services':'Parking brake required';}
+    if(!allowed&&page==='ground'){choose('home');return;}
     if(holder.dataset.stowed==='true'||page!=='ground'||!serviceRows)return;
     const s=native()?.serviceView?.();const state=JSON.stringify(s);if(state===lastStatus&&!force)return;lastStatus=state;
     for(const [id,{card,label,title}] of Object.entries(serviceRows)){
@@ -203,7 +260,11 @@
   }
  }
  function start(){
-  mount();win.setInterval(sendPositions,1000);win.setInterval(refreshClocks,30000);win.setInterval(()=>{for(const render of tabletRenders)render();},350);
+  mount();afterWelcome();
+  const refreshGroundAccess=()=>{for(const render of tabletRenders)render();};
+  win.addEventListener('b737:parking-brake-state',refreshGroundAccess);
+  win.addEventListener('b737:flight-scenario-loaded',refreshGroundAccess);
+  win.setInterval(sendPositions,1000);win.setInterval(refreshClocks,30000);win.setInterval(()=>{for(const render of tabletRenders)render();},350);
   if(!mounted){const ob=new MutationObserver(()=>{mount();if(mounted)ob.disconnect();});ob.observe(doc.getElementById('scene')||doc.body,{childList:true,subtree:true});}
  }
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',start,{once:true});else start();

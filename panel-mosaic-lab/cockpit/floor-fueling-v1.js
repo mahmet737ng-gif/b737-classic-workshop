@@ -43,7 +43,7 @@
   return true;
  }
  win.setInterval(mount,200);
- for(const name of ['b737:flight-scenario-state','b737:unified-ecu-observation'])win.addEventListener(name,mount);
+ for(const name of ['b737:flight-scenario-state','b737:unified-ecu-observation','b737:parking-brake-state'])win.addEventListener(name,mount);
  win.addEventListener('b737:cockpit-mounted',mount);mount();
 })(window,document);
 

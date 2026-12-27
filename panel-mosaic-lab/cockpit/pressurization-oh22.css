@@ -195,7 +195,8 @@ html.oh22-pressure-config-active .lights-layer .mounted-light[data-light="press-
   border-radius:40% 40% 25% 25%;
   background:linear-gradient(90deg,#79818a,#f9faf5 40%,#fbfcf5 65%,#778087);
   box-shadow:0 0 2px #000b;
-  transition:transform 180ms ease-out;
+  /* Actual plant state is sampled near one second; avoid start-stop motion. */
+  transition:transform 1000ms linear;
 }
 .oh22-pressure-controls .oh22-pressure-gauge[data-system="CPCS"] .oh22-valve-hub{
   position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);

@@ -23,8 +23,12 @@
  function sample(kind,point){if(point)send(kind,point);}
  // Do not hand a second touch to the electrical/mechanical controls.
  const pointers=new Set();
+ const nativeOH22=e=>!!e.target?.closest?.('[data-oh22-native-touch="true"]');
  root.addEventListener('pointerdown',e=>{
   if(e.pointerType!=='touch')return;
+  // A new primary finger on the physical OH22 owner must not inherit a
+  // stale pointer from a cancelled iframe pinch (Safari may cancel outside).
+  if(nativeOH22(e)&&e.isPrimary!==false&&!ids){pointers.clear();blocked=false;}
   pointers.add(e.pointerId);
   if(pointers.size>=2){prevent(e);e.stopImmediatePropagation();}
  },true);
@@ -33,6 +37,12 @@
  },true);
  for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>pointers.delete(e.pointerId),true);
  root.addEventListener('touchstart',e=>{
+  if(e.touches.length===1&&nativeOH22(e)){
+   if(ids)send('pinch-end');
+   if(pan?.moved)send('touch-pan-end');
+   ids=null;pan=null;blocked=false;
+   return;
+  }
   if(e.touches.length>=2){
    if(!ids){
     if(pan){send('touch-pan-end');pan=null;}

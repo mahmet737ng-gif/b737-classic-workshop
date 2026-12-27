@@ -778,7 +778,7 @@ try{
  */
 (function(root,factory){'use strict';const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.B737CabinPressurePlantV1=api;})(typeof globalThis!=='undefined'?globalThis:null,function(){'use strict';
  const P0=101325,RGAS=287.05,TEMP_K=293.15,FT=0.3048,PSI=6894.757293168;
- const PARAMETERS=Object.freeze({cabinVolumeM3:220,packMassFlowKgS:0.62,maxValveAreaM2:0.006,leakAreaM2:0.00008,autoFullStrokeSeconds:24,manualFullStrokeSeconds:20,positiveReliefPsid:8.65,negativeReliefPsid:-0.5,maxCabinScheduleFt:8000,nominalCabinClimbFtMin:450,nominalCabinDescentFtMin:350});
+ const PARAMETERS=Object.freeze({cabinVolumeM3:220,packMassFlowKgS:0.62,maxValveAreaM2:0.006,leakAreaM2:0.00008,autoFullStrokeSeconds:24,manualFullStrokeSeconds:20,cpcsManualAcFullStrokeSeconds:20,cpcsManualDcFullStrokeSeconds:40,positiveReliefPsid:8.65,negativeReliefPsid:-0.5,maxCabinScheduleFt:8000,nominalCabinClimbFtMin:450,nominalCabinDescentFtMin:350});
  // FCOM CPCS rate trip is expressed as sea-level-equivalent pressure
  // change; the CAB RATE gauge instead uses the cabin-altitude derivative.
  const SEA_LEVEL_PA_PER_FT=P0*5.25588*FT/44330.77;
@@ -893,7 +893,14 @@ try{
     demanded=flowAtFull>0.015?clamp(desiredOutflow/flowAtFull,0,1):0;
     if(env.onGround&&!prepress&&!standbyRegulated)demanded=1;
    }
-   const motorRate=dt/(manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds);
+   // FCOM SHI 2.40.5/2.40.10 identifies separate CPCS AC/DC drives
+   // and explicitly says MAN AC operates faster than MAN DC. The 20/40 s
+   // CPCS travel times are trainer tuning, NOT published CPCS timings.
+   // Retain the existing DCPCS MAN 20 s model (FCOM 2.40.11).
+   const fullStroke=env.mode==='MAN_AC'?PARAMETERS.cpcsManualAcFullStrokeSeconds:
+     env.mode==='MAN_DC'?PARAMETERS.cpcsManualDcFullStrokeSeconds:
+     manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds;
+   const motorRate=dt/fullStroke;
    s.valveOpenFraction=clamp(s.valveOpenFraction+clamp(demanded-s.valveOpenFraction,-motorRate,motorRate),0,1);
    const area=shellLeakArea+PARAMETERS.maxValveAreaM2*s.valveOpenFraction;
    const v=Math.sqrt(2*rho*Math.abs(delta));

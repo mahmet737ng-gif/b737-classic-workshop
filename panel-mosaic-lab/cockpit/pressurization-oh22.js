@@ -18,7 +18,8 @@
  const approvedLamps=Object.freeze({'auto-fail':'AUTO_FAIL','off-sched':'OFF_SCHED_DESCENT','standby':'STANDBY_GREEN','manual':'MANUAL_GREEN'});
 
  let system='DCPCS',layer=null,plate=null,received=null,fallback=null,controls=new Map(),lamps=new Map(),digits=new Map(),caption=null,gauge=null;
- let activeSpring=null,holdTimer=null,observer=null,hornOverlay=null,detentHits=[],lastSixpackPressure='', labelGesture=null,rotaryGesture=null,ratePreview=null;
+ let activeSpring=null,holdTimer=null,observer=null,hornOverlay=null,detentHits=[],lastSixpackPressure='', labelGesture=null,rotaryGesture=null,ratePreview=null,valveMotion=null;
+ const nativeRotaries=new WeakMap();
  function notify(kind,additional={}){if(parent!==window)parent.postMessage({type:'b737:cockpit-overhead',kind,system,...additional},location.origin);}
  function savedSystem(){try{return JSON.parse(localStorage.getItem(PROFILE_KEY)||'null')?.pressurization==='CPCS'?'CPCS':'DCPCS';}catch(_){return 'DCPCS';}}
  function mount(){
@@ -109,8 +110,12 @@
    const size=hotspot?11:model.config(system).controlFit[c.id]*100;
    el.dataset.fitSystem=system;
    if(c.visualFamily==='Small Silver')el.dataset.visualFamily='Small Silver';
-   const directTouch=c.kind==='altitude'||(system==='CPCS'&&['cabin-rate','flight-ground'].includes(c.id));
-   if(directTouch)el.dataset.oh22NativeTouch='true';
+   const directTouch=c.kind==='altitude'||(system==='CPCS'&&['cabin-rate','press-mode','flight-ground'].includes(c.id));
+   if(directTouch){
+     el.dataset.oh22NativeTouch='true';
+     el.style.touchAction='none'; // physical touch owner, including inline Safari fallback
+     el.style.webkitTouchCallout='none';
+   }
    el.style.width=size+'%';
    if(hotspot){el.style.height=(size*.34)+'%';}
    else{el.style.height='auto';el.style.aspectRatio='1 / 1';}
@@ -183,53 +188,89 @@
    }else{
      let suppressUntil=0;
      if(directTouch){
-       // The real OH22 owner consumes touch locally, rather than sending a
-       // synthetic wheel event that the iframe camera can interpret as pan.
-       el.addEventListener('pointerdown',e=>{
-         if(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button!==0||rotaryGesture)return;
-         if(!received)return;
-         e.preventDefault();e.stopPropagation();
+       // Pointer events stay available to stylus and fallback browsers.
+       // Native TouchEvents own real finger drags (including Safari/iPad)
+       // at document capture, not the synthetic wheel or camera handlers.
+       function begin(point,id,source){
+         if(!received||!el.isConnected)return false;
+         if(rotaryGesture){
+           if(source!=='touch'||rotaryGesture.el!==el||rotaryGesture.source!=='pointer'||!rotaryGesture.finger)return false;
+           finishRotary(rotaryGesture); // same finger's pointerdown precedes touchstart
+         }
          const box=el.getBoundingClientRect();
-         const coarse=!!c.coarseStep&&Math.hypot((e.clientX-box.left)/box.width-.5,(e.clientY-box.top)/box.height-.5)>.355;
-         rotaryGesture={el,id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,axis:null,travel:0,
-           moved:false,box,coarse,rate:model.ratePosition(rateNow())??0,suppress:()=>{suppressUntil=performance.now()+700;}};
-         el.dataset.gestureActive='true';
+         if(!(box.width>0&&box.height>0))return false;
+         const x=point.clientX,y=point.clientY;
+         const coarse=!!c.coarseStep&&Math.hypot((x-box.left)/box.width-.5,(y-box.top)/box.height-.5)>.355;
+         rotaryGesture={el,id,source,finger:source==='touch'||point.pointerType==='touch',x,y,lastX:x,lastY:y,
+           axis:null,travel:0,moved:false,box,coarse,rate:model.ratePosition(rateNow())??0,
+           selector:Math.max(0,values.indexOf(model.readControl(system,c,received.state))),
+           suppress:()=>{suppressUntil=performance.now()+700;}};
+         el.dataset.gestureActive='true';el.dataset.gestureSource=source;return true;
+       }
+       function move(g,point){
+         const totalX=point.clientX-g.x,totalY=point.clientY-g.y;
+         let dx=point.clientX-g.lastX,dy=point.clientY-g.lastY;
+         g.lastX=point.clientX;g.lastY=point.clientY;
+         if(!g.axis){
+           const deadband=Math.max(2,Math.min(6,g.box.width*.05));
+           if(Math.hypot(totalX,totalY)<=deadband)return;
+           g.axis=Math.abs(totalX)>=Math.abs(totalY)?'x':'y';g.moved=true;
+           // Include displacement before crossing the deadband on scaled iframes.
+           dx=totalX;dy=totalY;
+         }
+         const delta=g.axis==='x'?dx:-dy;
+         if(c.id==='cabin-rate'){
+           if(delta){g.rate=model.stepRate(g.rate,delta/Math.max(12,g.box.width*.78));setRate(g.rate);}
+         }else if(c.id==='flight-ground'){
+           if(Math.abs(totalX)>Math.max(2,Math.min(6,g.box.width*.08))){
+             const next=totalX<0?'FLT':'GRD';
+             if(g.lastDetent!==next){g.lastDetent=next;go(next);}
+           }
+         }else{
+           const threshold=Math.max(2.5,Math.min(12,g.box.width*.09));
+           g.travel+=delta;
+           const count=Math.min(12,Math.trunc(Math.abs(g.travel)/threshold));
+           if(count){
+             const dir=Math.sign(g.travel);g.travel-=dir*threshold*count;
+             if(c.kind==='selector'){
+               const next=Math.max(0,Math.min(values.length-1,g.selector+dir*count));
+               if(next!==g.selector){g.selector=next;go(values[next]);}
+             }else if(system==='CPCS'){
+               // Relative steps remain authoritative even if the parent replies asynchronously.
+               for(let j=0;j<count;j++)step(dir,point,g.coarse);
+             }else{
+               const previous=g.alt??model.readControl(system,c,received?.state);
+               if(Number.isFinite(previous)){
+                 g.alt=previous;
+                 for(let j=0;j<count;j++)g.alt=model.stepAltitude(c,g.alt,dir,{coarse:g.coarse});
+                 go(g.alt);
+               }
+             }
+           }
+         }
+       }
+       function end(g,point,tap){
+         if(tap&&!g.moved&&point)step(point.clientX<g.box.left+g.box.width/2?-1:1,point,g.coarse);
+         finishRotary(g);
+       }
+       nativeRotaries.set(el,{begin,move,end});
+       el.addEventListener('pointerdown',e=>{
+         if(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button!==0)return;
+         if(!begin(e,e.pointerId,'pointer'))return;
+         // Actual touchstart can take over; do not suppress that input path.
+         if(e.pointerType!=='touch')e.preventDefault();
+         e.stopPropagation();
          try{el.setPointerCapture(e.pointerId)}catch(_){}
        });
        el.addEventListener('pointermove',e=>{
          const g=rotaryGesture;
-         if(g?.el!==el||g.id!==e.pointerId)return;
-         e.preventDefault();e.stopPropagation();
-         const dx=e.clientX-g.lastX,dy=e.clientY-g.lastY,totalX=e.clientX-g.x,totalY=e.clientY-g.y;
-         g.lastX=e.clientX;g.lastY=e.clientY;
-         if(!g.axis&&Math.hypot(totalX,totalY)>5){g.axis=Math.abs(totalX)>=Math.abs(totalY)?'x':'y';g.moved=true;}
-         if(!g.axis)return;
-         const delta=g.axis==='x'?dx:-dy;
-         if(c.id==='cabin-rate'){
-           g.rate=model.stepRate(g.rate,delta/Math.max(36,g.box.width*.78));
-           setRate(g.rate);
-         }else if(c.id==='flight-ground'){
-           if(Math.abs(totalX)>5)go(totalX<0?'FLT':'GRD');
-         }else{
-           const threshold=Math.max(6,Math.min(18,g.box.width*.105));
-           g.travel+=delta;
-           const count=Math.min(12,Math.trunc(Math.abs(g.travel)/threshold));
-           if(count){const dir=Math.sign(g.travel);g.travel-=dir*threshold*count;
-             if(system==='CPCS'){for(let j=0;j<count;j++)step(dir,e,g.coarse);}
-             else {const previous=g.alt??model.readControl(system,c,received?.state);
-               if(Number.isFinite(previous)){g.alt=previous;for(let j=0;j<count;j++)g.alt=model.stepAltitude(c,g.alt,dir,{coarse:g.coarse});go(g.alt);}}
-           }
-         }
+         if(g?.el!==el||g.source!=='pointer'||g.id!==e.pointerId)return;
+         e.preventDefault();e.stopPropagation();move(g,e);
        });
        for(const name of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(name,e=>{
          const g=rotaryGesture;
-         if(g?.el!==el||g.id!==e.pointerId)return;
-         e.preventDefault();e.stopPropagation();
-         if(name==='pointerup'&&!g.moved){
-           const dir=e.clientX<g.box.left+g.box.width/2?-1:1;
-           step(dir,e,g.coarse);
-         }
-         finishRotary(g);
+         if(g?.el!==el||g.source!=='pointer'||g.id!==e.pointerId)return;
+         e.preventDefault();e.stopPropagation();end(g,e,name==='pointerup');
        });
      }
      el.addEventListener('click',e=>{
@@ -313,7 +354,39 @@
    if(holdTimer!==null){clearInterval(holdTimer);holdTimer=null;}
    dispatch(held.control,'NEUTRAL');
  }
- function finishRotary(g=rotaryGesture){if(!g||g!==rotaryGesture)return;rotaryGesture=null;delete g.el.dataset.gestureActive;g.suppress();try{if(g.el.hasPointerCapture?.(g.id))g.el.releasePointerCapture(g.id)}catch(_){}}
+ function finishRotary(g=rotaryGesture){
+   if(!g||g!==rotaryGesture)return;
+   rotaryGesture=null;delete g.el.dataset.gestureActive;delete g.el.dataset.gestureSource;g.suppress();
+   if(g.source==='pointer')try{if(g.el.hasPointerCapture?.(g.id))g.el.releasePointerCapture(g.id)}catch(_){}
+ }
+ // Direct browser touch stream. No pointercapture prerequisite: iPad can
+ // send touch events to the original target while leaving a small knob.
+ // One document owner survives OH22 remounts and leaves two-finger zoom free.
+ function touchPoint(list,id){return Array.from(list||[]).find(t=>t.identifier===id);}
+ root.addEventListener('touchstart',e=>{
+   if(e.touches.length!==1){finishRotary();return;}
+   const el=e.target?.closest?.('[data-oh22-native-touch="true"]'),wire=el&&nativeRotaries.get(el);
+   const point=e.touches[0];
+   if(!wire||!point||!wire.begin(point,point.identifier,'touch'))return;
+   if(e.cancelable)e.preventDefault();
+ },{capture:true,passive:false});
+ root.addEventListener('touchmove',e=>{
+   const g=rotaryGesture;
+   if(g?.source!=='touch')return;
+   if(e.touches.length!==1){finishRotary(g);return;}
+   const point=touchPoint(e.touches,g.id);
+   if(!point){finishRotary(g);return;}
+   if(e.cancelable)e.preventDefault();e.stopPropagation();
+   nativeRotaries.get(g.el)?.move(g,point);
+ },{capture:true,passive:false});
+ for(const name of ['touchend','touchcancel'])root.addEventListener(name,e=>{
+   const g=rotaryGesture;
+   if(g?.source!=='touch')return;
+   const point=touchPoint(e.changedTouches,g.id);
+   if(!point&&touchPoint(e.touches,g.id))return;
+   if(e.cancelable)e.preventDefault();e.stopPropagation();
+   nativeRotaries.get(g.el)?.end(g,point,name==='touchend');
+ },{capture:true,passive:false});
  function wireSpring(el,c,direction,{drag=false}={}){
    const start=(dir,id)=>{
      if(activeSpring)return false;
@@ -383,7 +456,7 @@
  root.addEventListener('pointerdown',e=>{
    if(labelGesture&&labelGesture.id!==e.pointerId)labelGesture=null;
    if(activeSpring&&activeSpring.id!==e.pointerId)releaseSpring();
-   if(rotaryGesture&&rotaryGesture.id!==e.pointerId)finishRotary();
+   if(rotaryGesture&&(rotaryGesture.source==='pointer'?rotaryGesture.id!==e.pointerId:e.isPrimary===false))finishRotary();
  },true);
  window.addEventListener('blur',()=>{labelGesture=null;releaseSpring();finishRotary();});
  function installDetents(cfg){
@@ -463,6 +536,7 @@
    for(const control of cfg.controls){const node=createActuator(control);layer.append(node);controls.set(control.id,node);}
    installDetents(cfg);
    if(system==='CPCS')layer.append(makePlacard());
+   valveMotion=null;
    gauge=root.createElement('output');gauge.className='oh22-pressure-gauge';gauge.dataset.system=system;
    gauge.dataset.known='false';gauge.title='Valve indication pending pressure model';
    if(system==='CPCS'){
@@ -593,7 +667,23 @@
        if(pointer){
          const angle=!powered||percent===null?cfg.valveIndicator.minAngle:
            cfg.valveIndicator.minAngle+(cfg.valveIndicator.maxAngle-cfg.valveIndicator.minAngle)*percent;
-         pointer.style.transform='translate(-50%,-100%) rotate('+angle+'deg)';
+         // Parent plant publishes roughly once every second. Interpolate over
+         // the observation interval, not a 180ms eased jump and long pause.
+         // Repeated messages carrying the same sample do not restart motion.
+         const now=performance.now(),sample=output.physical?.timeMs,old=valveMotion;
+         const known=physicalKnown&&powered;
+         if(!old||old.pointer!==pointer||!known){
+           pointer.style.transitionDuration='0ms';
+           pointer.style.transform='translate(-50%,-100%) rotate('+angle+'deg)';
+           valveMotion={pointer,angle,at:now,sample,known};
+         }else if(old.sample!==sample||old.angle!==angle||!old.known){
+           const duration=Math.min(1100,Math.max(80,old.known?now-old.at:1000));
+           if(old.angle!==angle||!old.known){
+             pointer.style.transitionDuration=duration+'ms';
+             pointer.style.transform='translate(-50%,-100%) rotate('+angle+'deg)';
+           }
+           valveMotion={pointer,angle,at:now,sample,known};
+         }
        }
        gauge.title=!powered?'CPCS VALVE indicator unpowered — needle at full left':
          percent===null?'Valve travel unknown — source not connected':

@@ -174,3 +174,14 @@ body > header.unified-minimal-header .header-settings #aircraftSettingsOpen{disp
 .efb-mount #failuresHeaderPopover .failure-topic-icon{width:31px;height:31px;font-size:23px;border-radius:8px}
 .efb-mount #failuresHeaderPopover .training-topic-grid button[data-training-topic="17"]{grid-column:span 4;min-height:57px}
 .efb-mount #failuresHeaderPopover:not([data-training-subject="11"])>#advancedFailureFeedback{display:none!important}
+
+/* Ground Services follows the actual parking brake, not the selected EFB. */
+.efb-app-icon.ground:disabled{opacity:.38!important;cursor:not-allowed!important;filter:saturate(.45)}
+#flightServices[hidden]{display:none!important}
+
+/* Persistent, fully-sized app windows. Invisible windows never intercept the cockpit. */
+.efb-app-layer{position:absolute;inset:14px 14px 36px;visibility:hidden;pointer-events:none;overflow:hidden}
+.efb-app-layer[data-active=true]{visibility:visible;pointer-events:auto}
+.efb-app-layer iframe{position:absolute!important;inset:0;visibility:hidden!important;pointer-events:none!important}
+.efb-app-layer[data-active=true] iframe[data-active=true]{visibility:visible!important;pointer-events:auto!important}
+.efb-mount[data-stowed=true] .efb-app-layer iframe{visibility:hidden!important;pointer-events:none!important}

@@ -64,6 +64,9 @@
   const opening=/DRIVE_FULL_OPEN|SLOWLY_OPEN_FULL/.test(command);
   const prepress=/PREPRESS|MODULATE_TOWARD_CLOSE/.test(command);
   const manual=env.mode==='MAN'||env.mode==='MAN_AC'||env.mode==='MAN_DC';
+  // Only a powered CPCS standby command receives the selected training rate.
+  const standbyRate=env.mode==='STBY'&&finite(env.standbyRateTargetFtMin)?clamp(env.standbyRateTargetFtMin,50,2000):null;
+  const standbyRegulated=standbyRate!==null&&!failed;
   const hasPacks=env.packsAvailable!==false&&env.bleedAirAvailable!==false;
   const packs=hasPacks?clamp(finite(env.packMassFlowKgS)?env.packMassFlowKgS:PARAMETERS.packMassFlowKgS,0,2):0;
   const cpcs=env.cpcsFlowModel===true;
@@ -101,13 +104,13 @@
    const packVent=cpcs?packs*Math.exp(Math.min(0,delta/65)):0;
    const flowAtFull=Math.max(orificeOutflow,packVent);
    let demanded=s.valveOpenFraction;
-   if(opening)demanded=1;
+   if(opening&&!standbyRegulated)demanded=1;
    else if(manual){
     if(command==='OPEN')demanded=1;
     if(command==='CLOSE')demanded=0;
    }else if(!failed){
     const currentAlt=altitudeFromPressureFt(s.pressurePa);
-    const desiredRate=clamp((target-currentAlt)*0.22,-PARAMETERS.nominalCabinDescentFtMin,PARAMETERS.nominalCabinClimbFtMin);
+    const desiredRate=clamp((target-currentAlt)*(standbyRegulated?4:.22),-(standbyRegulated?standbyRate:PARAMETERS.nominalCabinDescentFtMin),standbyRegulated?standbyRate:PARAMETERS.nominalCabinClimbFtMin);
     const pressurePerFt=-s.pressurePa*5.25588*FT/(44330.77*(Math.max(0.04,1-currentAlt*FT/44330.77)));
     const desiredDpdt=pressurePerFt*desiredRate/60;
     // The educational leak exercise uses measured cabin pressure error
@@ -116,7 +119,7 @@
     const pressureErrorCorrection=extraLeak===0?0:clamp((currentAlt-target)*0.004,0,1);
     const desiredOutflow=packs-pressureErrorCorrection-desiredDpdt*PARAMETERS.cabinVolumeM3/(RGAS*TEMP_K);
     demanded=flowAtFull>0.015?clamp(desiredOutflow/flowAtFull,0,1):0;
-    if(env.onGround&&!prepress)demanded=1;
+    if(env.onGround&&!prepress&&!standbyRegulated)demanded=1;
    }
    const motorRate=dt/(manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds);
    s.valveOpenFraction=clamp(s.valveOpenFraction+clamp(demanded-s.valveOpenFraction,-motorRate,motorRate),0,1);
@@ -127,7 +130,18 @@
     shellLeakArea*v+s.valveOpenFraction*flowAtFull:
     signedOrifice+s.valveOpenFraction*packVent;
    const dpdt=(packs-massRate)*(RGAS*TEMP_K)/PARAMETERS.cabinVolumeM3;
-   s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
+   // Ideal controlled standby response for the training simulator. FCOM
+   // defines selected cabin-altitude rates, but not the detailed servo map.
+   // A healthy, supplied STBY controller tracks the selected rate toward
+   // target; actual pressure relief, loss of actuation, and leaks retain
+   // the provisional mass-flow physics. Valve demand still follows the
+   // commanded pressure derivative and its existing motor travel limit.
+   const currentAlt=altitudeFromPressureFt(s.pressurePa);
+   const standbyCanRegulate=standbyRegulated&&extraLeak===0&&(packs>0||(target>=currentAlt&&delta>0));
+   if(standbyCanRegulate){
+    const nextAlt=currentAlt+clamp(target-currentAlt,-standbyRate*dt/60,standbyRate*dt/60);
+    s.pressurePa=pressureAtFt(nextAlt);
+   }else s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
    // Mechanical relief valves work passively, even when DCPCS/CPCS failed.
    s.pressurePa=Math.min(s.pressurePa,ambient+PARAMETERS.positiveReliefPsid*PSI);
    s.pressurePa=Math.max(s.pressurePa,ambient+PARAMETERS.negativeReliefPsid*PSI);

@@ -208,6 +208,7 @@ try{
         mode: logical.operatingMode,
         landingAltitudeFt: state.settings?.landingAltitudeFt ?? sensor.landingAltitudeFt,
         standbyCabinAltitudeFt: state.settings?.standbyCabinAltitudeFt,
+        standbyRateTargetFtMin: cpcs&&logical.operatingMode==='STBY'?logical.standbyRateTargetFtMin:undefined,
         cabinTargetFt: logical.outflow?.cabinTargetFt,
         prepressurized: Boolean(logical.prepressQualified),
         cpcsFlowModel:coupledFlow,
@@ -532,6 +533,11 @@ try{
  const FAULTS=Object.freeze(['autoControllerFailed','standbyControllerFailed','autoAcPowerFailed','manualAcMotorFailed','dcMotorFailed','valveMechanismFailed','airGroundSensorInvalid','cabinSenseInvalid']);
  const INPUT_TYPES=Object.freeze({onGround:'boolean',acPowerAvailable:'boolean',dcPowerAvailable:'boolean',airplaneAltitudeFt:'number',cabinAltitudeFt:'number',cabinRateFtMin:'number',differentialPsid:'number',baroCaptainInHg:'number',baroFirstOfficerInHg:'number',recircFanOn:'boolean',mainOutflowNearlyClosed:'boolean',ambientPressureExceedsCabin:'boolean',bleedAirAvailable:'boolean',stallManagementSignalPresent:'boolean',offScheduleDescent:'boolean'});
  const LIMITS=Object.freeze({autoFailRateFtMin:1890,autoFailCabinAltitudeFt:13875,reliefPsid:8.65,flowValvePsid:2.5,standbyRatesFtMin:{DECR:50,INDEX:300,INCR:2000},groundFlightPressurizationOffsetFt:-200});
+ // FCOM 2.10.12 identifies the DECR, index and INCR setpoints.
+ // Intermediate rotary positions are a continuous training interpolation, not a measured aircraft potentiometer calibration.
+ const rateDetents=Object.freeze({DECR:-1,INDEX:0,INCR:1});
+ function ratePosition(value){return typeof value==='string'&&Object.hasOwn(rateDetents,value)?rateDetents[value]:typeof value==='number'&&Number.isFinite(value)&&value>=-1&&value<=1?value:null;}
+ function rateFtMin(position){const p=ratePosition(position);if(p===null)throw Error('Invalid cabin rate position');return Math.round(p<=0?300+250*p:300+1700*p);}
  const deepcopy=x=>JSON.parse(JSON.stringify(x));const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);const validNumber=x=>typeof x==='number'&&Number.isFinite(x);
  const FEEDS=Object.freeze({autoAC:'transfer1@115VAC',autoDC:'dc1@28VDC',standbyAC:'transfer2@115VAC',standbyDC:'dc2@28VDC',manualAC:'transfer2@115VAC',manualDC:'standby@28VDC'});
  const tri=v=>typeof v==='boolean'?v:null;
@@ -547,7 +553,7 @@ try{
    return [key,bus===null||breaker===null?null:bus&&breaker];
   }));
  }
- function initial({livePower=false}={}){return {livePower,power:Object.fromEntries(feedKeys.map(k=>[k,livePower?null:true])),schema:'b737-cpcs/5',seq:0,clockMs:0,selectedMode:'AUTO',flightGround:'GRD',valveSwitch:'NEUTRAL',cabinRate:'INDEX',autoFailTriggered:false,autoFailFirstTrip:null,cabinPressureRateSlFtMin:null,autoCbLossSinceMs:null,autoCbEverAvailable:false,autoAcEverAvailable:false,events:[],faults:Object.fromEntries(FAULTS.map(x=>[x,false])),settings:{flightAltitudeFt:28000,landingAltitudeFt:0,standbyCabinAltitudeFt:0},inputs:{onGround:true,acPowerAvailable:livePower?null:true,dcPowerAvailable:livePower?null:true,airplaneAltitudeFt:0,cabinAltitudeFt:0,cabinRateFtMin:0,differentialPsid:0,baroCaptainInHg:29.92,baroFirstOfficerInHg:29.92,recircFanOn:false,mainOutflowNearlyClosed:false,ambientPressureExceedsCabin:false,bleedAirAvailable:true,stallManagementSignalPresent:true,offScheduleDescent:false}};}
+ function initial({livePower=false}={}){return {livePower,power:Object.fromEntries(feedKeys.map(k=>[k,livePower?null:true])),schema:'b737-cpcs/5',seq:0,clockMs:0,selectedMode:'AUTO',flightGround:'GRD',valveSwitch:'NEUTRAL',cabinRate:'INDEX',cabinRatePosition:0,autoFailTriggered:false,autoFailFirstTrip:null,cabinPressureRateSlFtMin:null,autoCbLossSinceMs:null,autoCbEverAvailable:false,autoAcEverAvailable:false,events:[],faults:Object.fromEntries(FAULTS.map(x=>[x,false])),settings:{flightAltitudeFt:28000,landingAltitudeFt:0,standbyCabinAltitudeFt:0},inputs:{onGround:true,acPowerAvailable:livePower?null:true,dcPowerAvailable:livePower?null:true,airplaneAltitudeFt:0,cabinAltitudeFt:0,cabinRateFtMin:0,differentialPsid:0,baroCaptainInHg:29.92,baroFirstOfficerInHg:29.92,recircFanOn:false,mainOutflowNearlyClosed:false,ambientPressureExceedsCabin:false,bleedAirAvailable:true,stallManagementSignalPresent:true,offScheduleDescent:false}};}
  function validate(s){if(!s||s.schema!=='b737-cpcs/5'||!s.settings||!s.inputs||!s.faults||!Array.isArray(s.events))throw Error('Invalid CPCS state')}
  function faultsAndSignals(s){
   const i=s.inputs,f=s.faults,p=s.power;
@@ -567,7 +573,13 @@ try{
  case 'AUTO_CHECK':if(command.pressed!==true)throw Error('CHECK is a momentary test request');if(s.selectedMode!=='AUTO')throw Error('AUTO CHECK only modeled with selector in AUTO');s.events.push({seq:s.seq+1,atMs:s.clockMs,command:{type:'AUTO_CHECK',pressed:true},policy:'CHECK_FUNCTION_NOT_SOURCE_SPECIFIED'});s.seq++;return s;
  case 'FLIGHT_GROUND':if(!['FLT','GRD'].includes(command.value))throw Error('Invalid FLT/GRD setting');s.flightGround=command.value;break;
  case 'VALVE_SWITCH':if(!['OPEN','CLOSE','NEUTRAL'].includes(command.value))throw Error('Invalid outflow switch');s.valveSwitch=command.value;break;
- case 'CABIN_RATE':if(!['DECR','INDEX','INCR'].includes(command.value))throw Error('Invalid cabin rate');s.cabinRate=command.value;break;
+ case 'CABIN_RATE':{
+  const position=ratePosition(command.value);
+  if(position===null)throw Error('Invalid cabin rate');
+  s.cabinRatePosition=position;
+  s.cabinRate=position===-1?'DECR':position===0?'INDEX':position===1?'INCR':'VARIABLE';
+  break;
+ }
  case 'ALTITUDE_STEP':{
   const {key,direction,coarse}=command;
   if(!['flightAltitudeFt','landingAltitudeFt','standbyCabinAltitudeFt'].includes(key)||
@@ -634,15 +646,15 @@ try{
  else if(i.onGround)outflowCommand='MODULATE_TOWARD_CLOSE_GROUND_PREPRESS';
  else if(operatingMode==='STBY')outflowCommand='RATE_CONTROL_TO_SELECTED_CABIN_ALT';
  else outflowCommand='AUTO_PRESSURE_SCHEDULE_NOT_NUMERICALLY_MODELED';
- const cabinTarget=operatingMode==='STBY'?s.settings.standbyCabinAltitudeFt:i.onGround&&flightEffective==='FLT'?i.airplaneAltitudeFt+LIMITS.groundFlightPressurizationOffsetFt:null;
+ const cabinTarget=operatingMode==='STBY'?(i.onGround&&flightEffective==='GRD'?i.airplaneAltitudeFt:s.settings.standbyCabinAltitudeFt):i.onGround&&flightEffective==='FLT'?i.airplaneAltitudeFt+LIMITS.groundFlightPressurizationOffsetFt:null;
  // AC-powered valve position indication is a *display*, not a physical position model.
  const valveIndicator=i.acPowerAvailable===true?'UNKNOWN_ACTUAL_POSITION':'FULL_LEFT_NO_AC';
  const fwdValveCloses=i.mainOutflowNearlyClosed||i.recircFanOn;
  const flowValveExhaust=i.onGround||i.differentialPsid<LIMITS.flowValvePsid;
- return {schema:'b737-cpcs-output/5',clockMs:s.clockMs,selectedMode:s.selectedMode,operatingMode,flightGroundRequested:s.flightGround,flightGroundEffective:flightEffective,standbyRateSelected:s.cabinRate,standbyRateTargetFtMin:LIMITS.standbyRatesFtMin[s.cabinRate],controller:{lifecycle:autoTrip||ff.anyAutoFailure?'FAILED':s.power.autoAC===false||s.power.autoDC===false?'UNPOWERED':ff.powered?'NORMAL':'INITIALIZING',power:{...s.power},autoFailureLatched:s.autoFailTriggered,autoHealthy:!f.autoControllerFailed,standbyHealthy:!f.standbyControllerFailed,autoFailure:ff.causes,firstTrip:s.autoFailFirstTrip??null,autoTrip,activeController:manuallySelected?'PILOT_MANUAL':operatingMode==='AUTO'?'AUTO_CONTROLLER':'STANDBY_CONTROLLER'},outflow:{drive,actuationAvailable,command:outflowCommand,manualSwitch:s.valveSwitch,display:valveIndicator,measuredPosition:'UNKNOWN',cabinTargetFt:cabinTarget},lamps:{autoFail:autoTrip,standby:operatingMode==='STBY',manual:manuallySelected,offSchedDescent:i.offScheduleDescent},relief:{positiveReliefAtLimit:i.differentialPsid>=LIMITS.reliefPsid,limitPsid:LIMITS.reliefPsid,negativeReliefRequired:i.ambientPressureExceedsCabin},airflow:{bleedAirAvailable:i.bleedAirAvailable,forwardValveClosedRequested:fwdValveCloses,flowValveExhaustRequested:flowValveExhaust},inputContract:{autoStaticPorts:'SOURCE_DESCRIBED_NOT_NUMERICALLY_INTERPRETED',standbyADC:'MIXED_CPCS_DCPCS_SECTION_NEEDS_VARIANT_QA',baroAuto:i.baroCaptainInHg,baroStby:i.baroFirstOfficerInHg,cabinSenseValid:!f.cabinSenseInvalid,airGroundSensorValid:!f.airGroundSensorInvalid,stallManagementComputerFunctionalSignal:i.stallManagementSignalPresent,stallManagementSignalPayload:'SOURCE_UNSPECIFIED'},cabAltitudeWarningSensorFt:i.cabinAltitudeFt,qa:{configuration:'CPCS_NOT_INSTALLED_ON_EP_FSI_FSI_DCPCS',physicalPressure:'NOT_CALCULATED',motorSpeed:'NOT_SOURCE_QUANTIFIED',valvePosition:'NOT_CALCULATED',faults:'INSTRUCTOR_TRAINING_FAULTS_NOT_HARDWARE_FAILURE_EFFECTS',autoCheck:'TEST_DETAILS_NOT_SOURCE_VERIFIED',source:SOURCE}};
+ return {schema:'b737-cpcs-output/5',clockMs:s.clockMs,selectedMode:s.selectedMode,operatingMode,flightGroundRequested:s.flightGround,flightGroundEffective:flightEffective,standbyRateSelected:s.cabinRate,standbyRatePosition:ratePosition(s.cabinRatePosition??s.cabinRate)??0,standbyRateTargetFtMin:rateFtMin(ratePosition(s.cabinRatePosition??s.cabinRate)??0),controller:{lifecycle:autoTrip||ff.anyAutoFailure?'FAILED':s.power.autoAC===false||s.power.autoDC===false?'UNPOWERED':ff.powered?'NORMAL':'INITIALIZING',power:{...s.power},autoFailureLatched:s.autoFailTriggered,autoHealthy:!f.autoControllerFailed,standbyHealthy:!f.standbyControllerFailed,autoFailure:ff.causes,firstTrip:s.autoFailFirstTrip??null,autoTrip,activeController:manuallySelected?'PILOT_MANUAL':operatingMode==='AUTO'?'AUTO_CONTROLLER':'STANDBY_CONTROLLER'},outflow:{drive,actuationAvailable,command:outflowCommand,manualSwitch:s.valveSwitch,display:valveIndicator,measuredPosition:'UNKNOWN',cabinTargetFt:cabinTarget},lamps:{autoFail:autoTrip,standby:operatingMode==='STBY',manual:manuallySelected,offSchedDescent:i.offScheduleDescent},relief:{positiveReliefAtLimit:i.differentialPsid>=LIMITS.reliefPsid,limitPsid:LIMITS.reliefPsid,negativeReliefRequired:i.ambientPressureExceedsCabin},airflow:{bleedAirAvailable:i.bleedAirAvailable,forwardValveClosedRequested:fwdValveCloses,flowValveExhaustRequested:flowValveExhaust},inputContract:{autoStaticPorts:'SOURCE_DESCRIBED_NOT_NUMERICALLY_INTERPRETED',standbyADC:'MIXED_CPCS_DCPCS_SECTION_NEEDS_VARIANT_QA',baroAuto:i.baroCaptainInHg,baroStby:i.baroFirstOfficerInHg,cabinSenseValid:!f.cabinSenseInvalid,airGroundSensorValid:!f.airGroundSensorInvalid,stallManagementComputerFunctionalSignal:i.stallManagementSignalPresent,stallManagementSignalPayload:'SOURCE_UNSPECIFIED'},cabAltitudeWarningSensorFt:i.cabinAltitudeFt,qa:{configuration:'CPCS_NOT_INSTALLED_ON_EP_FSI_FSI_DCPCS',physicalPressure:'NOT_CALCULATED',motorSpeed:'NOT_SOURCE_QUANTIFIED',valvePosition:'NOT_CALCULATED',faults:'INSTRUCTOR_TRAINING_FAULTS_NOT_HARDWARE_FAILURE_EFFECTS',autoCheck:'TEST_DETAILS_NOT_SOURCE_VERIFIED',source:SOURCE}};
  }
  function replay(commands){let s=initial();for(const cmd of commands)s=apply(s,cmd);return s;}
- return Object.freeze({SOURCE,FAULTS,INPUT_TYPES,LIMITS,FEEDS,samplePower,initial,apply,derive,replay});
+ return Object.freeze({SOURCE,FAULTS,INPUT_TYPES,LIMITS,FEEDS,samplePower,ratePosition,rateFtMin,initial,apply,derive,replay});
 });
 
 }catch(error){queueMicrotask(()=>{throw error});}
@@ -824,6 +836,9 @@ try{
   const opening=/DRIVE_FULL_OPEN|SLOWLY_OPEN_FULL/.test(command);
   const prepress=/PREPRESS|MODULATE_TOWARD_CLOSE/.test(command);
   const manual=env.mode==='MAN'||env.mode==='MAN_AC'||env.mode==='MAN_DC';
+  // Only a powered CPCS standby command receives the selected training rate.
+  const standbyRate=env.mode==='STBY'&&finite(env.standbyRateTargetFtMin)?clamp(env.standbyRateTargetFtMin,50,2000):null;
+  const standbyRegulated=standbyRate!==null&&!failed;
   const hasPacks=env.packsAvailable!==false&&env.bleedAirAvailable!==false;
   const packs=hasPacks?clamp(finite(env.packMassFlowKgS)?env.packMassFlowKgS:PARAMETERS.packMassFlowKgS,0,2):0;
   const cpcs=env.cpcsFlowModel===true;
@@ -861,13 +876,13 @@ try{
    const packVent=cpcs?packs*Math.exp(Math.min(0,delta/65)):0;
    const flowAtFull=Math.max(orificeOutflow,packVent);
    let demanded=s.valveOpenFraction;
-   if(opening)demanded=1;
+   if(opening&&!standbyRegulated)demanded=1;
    else if(manual){
     if(command==='OPEN')demanded=1;
     if(command==='CLOSE')demanded=0;
    }else if(!failed){
     const currentAlt=altitudeFromPressureFt(s.pressurePa);
-    const desiredRate=clamp((target-currentAlt)*0.22,-PARAMETERS.nominalCabinDescentFtMin,PARAMETERS.nominalCabinClimbFtMin);
+    const desiredRate=clamp((target-currentAlt)*(standbyRegulated?4:.22),-(standbyRegulated?standbyRate:PARAMETERS.nominalCabinDescentFtMin),standbyRegulated?standbyRate:PARAMETERS.nominalCabinClimbFtMin);
     const pressurePerFt=-s.pressurePa*5.25588*FT/(44330.77*(Math.max(0.04,1-currentAlt*FT/44330.77)));
     const desiredDpdt=pressurePerFt*desiredRate/60;
     // The educational leak exercise uses measured cabin pressure error
@@ -876,7 +891,7 @@ try{
     const pressureErrorCorrection=extraLeak===0?0:clamp((currentAlt-target)*0.004,0,1);
     const desiredOutflow=packs-pressureErrorCorrection-desiredDpdt*PARAMETERS.cabinVolumeM3/(RGAS*TEMP_K);
     demanded=flowAtFull>0.015?clamp(desiredOutflow/flowAtFull,0,1):0;
-    if(env.onGround&&!prepress)demanded=1;
+    if(env.onGround&&!prepress&&!standbyRegulated)demanded=1;
    }
    const motorRate=dt/(manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds);
    s.valveOpenFraction=clamp(s.valveOpenFraction+clamp(demanded-s.valveOpenFraction,-motorRate,motorRate),0,1);
@@ -887,7 +902,18 @@ try{
     shellLeakArea*v+s.valveOpenFraction*flowAtFull:
     signedOrifice+s.valveOpenFraction*packVent;
    const dpdt=(packs-massRate)*(RGAS*TEMP_K)/PARAMETERS.cabinVolumeM3;
-   s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
+   // Ideal controlled standby response for the training simulator. FCOM
+   // defines selected cabin-altitude rates, but not the detailed servo map.
+   // A healthy, supplied STBY controller tracks the selected rate toward
+   // target; actual pressure relief, loss of actuation, and leaks retain
+   // the provisional mass-flow physics. Valve demand still follows the
+   // commanded pressure derivative and its existing motor travel limit.
+   const currentAlt=altitudeFromPressureFt(s.pressurePa);
+   const standbyCanRegulate=standbyRegulated&&extraLeak===0&&(packs>0||(target>=currentAlt&&delta>0));
+   if(standbyCanRegulate){
+    const nextAlt=currentAlt+clamp(target-currentAlt,-standbyRate*dt/60,standbyRate*dt/60);
+    s.pressurePa=pressureAtFt(nextAlt);
+   }else s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
    // Mechanical relief valves work passively, even when DCPCS/CPCS failed.
    s.pressurePa=Math.min(s.pressurePa,ambient+PARAMETERS.positiveReliefPsid*PSI);
    s.pressurePa=Math.max(s.pressurePa,ambient+PARAMETERS.negativeReliefPsid*PSI);

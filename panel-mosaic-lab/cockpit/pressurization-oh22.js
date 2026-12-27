@@ -18,7 +18,7 @@
  const approvedLamps=Object.freeze({'auto-fail':'AUTO_FAIL','off-sched':'OFF_SCHED_DESCENT','standby':'STANDBY_GREEN','manual':'MANUAL_GREEN'});
 
  let system='DCPCS',layer=null,plate=null,received=null,fallback=null,controls=new Map(),lamps=new Map(),digits=new Map(),caption=null,gauge=null;
- let activeSpring=null,holdTimer=null,observer=null,hornOverlay=null,detentHits=[],lastSixpackPressure='', labelGesture=null;
+ let activeSpring=null,holdTimer=null,observer=null,hornOverlay=null,detentHits=[],lastSixpackPressure='', labelGesture=null,rotaryGesture=null,ratePreview=null;
  function notify(kind,additional={}){if(parent!==window)parent.postMessage({type:'b737:cockpit-overhead',kind,system,...additional},location.origin);}
  function savedSystem(){try{return JSON.parse(localStorage.getItem(PROFILE_KEY)||'null')?.pressurization==='CPCS'?'CPCS':'DCPCS';}catch(_){return 'DCPCS';}}
  function mount(){
@@ -63,6 +63,10 @@
        inner.style.transform='rotate('+((value%1000)/10)*3.6+'deg)';
      }else outer.style.transform='rotate('+((value/500)%10)*36+'deg)';
    }else if(marker){
+     if(c.id==='cabin-rate'){
+       marker.style.transform='rotate('+model.ratePose(value)+'deg)';
+       return;
+     }
      const label=cfg.detentLabels?.[c.id]?.find(d=>d.value===value);
      if(label){
        // The smooth face contains its own stripe. Offsets start from the printed INDEX and AUTO.
@@ -96,7 +100,7 @@
  function createActuator(c){
    const el=root.createElement('button');el.type='button';el.dataset.role='actuator';el.dataset.control=c.id;
    el.title=c.label+(c.kind==='altitude'?' — mouse wheel / left click: increase, shift/right click: decrease':' — click to next detent');
-   if(system==="CPCS"&&c.kind==="altitude")el.title=c.label+" — left half decreases, right half increases";
+   if(system==="CPCS"&&c.kind==="altitude")el.title=c.label+" — left/right tap or swipe to adjust; outer rim coarse, center fine";
    el.setAttribute('aria-label',el.title);el.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown');
    pos(el,c.xy);
    const hotspot=c.appearance==='hotspot';
@@ -105,6 +109,8 @@
    const size=hotspot?11:model.config(system).controlFit[c.id]*100;
    el.dataset.fitSystem=system;
    if(c.visualFamily==='Small Silver')el.dataset.visualFamily='Small Silver';
+   const directTouch=c.kind==='altitude'||(system==='CPCS'&&['cabin-rate','flight-ground'].includes(c.id));
+   if(directTouch)el.dataset.oh22NativeTouch='true';
    el.style.width=size+'%';
    if(hotspot){el.style.height=(size*.34)+'%';}
    else{el.style.height='auto';el.style.aspectRatio='1 / 1';}
@@ -122,7 +128,7 @@
        // No nut or bezel rotation: fixed top-down atlas, pose selected per state.
        el.classList.add('oh22-pressure-small-silver');
        const face=root.createElement('span');face.className='oh22-small-silver-face';
-       face.setAttribute('aria-hidden','true');if(system!=='CPCS')face.style.backgroundImage='url("'+smallSilverAsset+'")';
+       face.setAttribute('aria-hidden','true');face.style.backgroundImage='url("'+smallSilverAsset+'")';
        el.append(face);
      }else if(system==='CPCS'&&cpcsParts[c.id]){
        addCpcsFaces(el,cpcsParts[c.id],c);
@@ -136,12 +142,22 @@
    el.append(value);
    const go=(input)=>dispatch(c,input);
    const values=c.states||[];
-   function step(dir,event){
+   function setRate(value){
+     ratePreview={value,at:performance.now()};
+     paintCpcsFaces(el,c,value,model.config(system));
+     go(value);
+   }
+   function rateNow(){return ratePreview&&performance.now()-ratePreview.at<900?ratePreview.value:model.readControl(system,c,received?.state);}
+   function step(dir,event,coarseOverride=null){
+     if(system==='CPCS'&&c.id==='cabin-rate'){
+       if(received)setRate(model.stepRate(rateNow(),dir*.05));
+       return;
+     }
      if(c.kind==='altitude'){
        const before=model.readControl(system,c,received?.state);
        if(!received||!Number.isFinite(before))return;
-       let coarse=event?.altKey===true;
-       if(c.coarseStep&&event&&event.type!=='keydown'&&Number.isFinite(event.clientX)&&
+       let coarse=coarseOverride??(event?.altKey===true);
+       if(coarseOverride===null&&c.coarseStep&&event&&event.type!=='keydown'&&Number.isFinite(event.clientX)&&
           (event.type!=='click'||event.detail>0)){
          const box=el.getBoundingClientRect();
          coarse=coarse||Math.hypot((event.clientX-box.left)/box.width-.5,
@@ -153,7 +169,7 @@
      }
      if(c.kind==='selector'){
        const before=model.readControl(system,c,received?.state);
-       if(c.id==='flight-ground'){go(before==='FLT'?'GRD':'FLT');return;}
+       if(c.id==='flight-ground'){go(dir<0?'FLT':'GRD');return;}
        const index=Math.max(0,values.indexOf(before)),next=Math.max(0,Math.min(values.length-1,index+dir));go(values[next]);return;
      }
      if(c.kind==='momentary')go('CHECK');
@@ -162,13 +178,65 @@
      el.classList.add('oh22-pressure-actuator-spring');
      wireSpring(el,c,e=>{
        const b=el.getBoundingClientRect();
-       return system==='CPCS'?(e.clientY<b.top+b.height/2?'CLOSE':'OPEN'):(e.clientX<b.left+b.width/2?'CLOSE':'OPEN');
-     });
+       return e.clientX<b.left+b.width/2?'CLOSE':'OPEN';
+     },{drag:system==='CPCS'&&c.id==='manual-valve'});
    }else{
+     let suppressUntil=0;
+     if(directTouch){
+       // The real OH22 owner consumes touch locally, rather than sending a
+       // synthetic wheel event that the iframe camera can interpret as pan.
+       el.addEventListener('pointerdown',e=>{
+         if(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button!==0||rotaryGesture)return;
+         if(!received)return;
+         e.preventDefault();e.stopPropagation();
+         const box=el.getBoundingClientRect();
+         const coarse=!!c.coarseStep&&Math.hypot((e.clientX-box.left)/box.width-.5,(e.clientY-box.top)/box.height-.5)>.355;
+         rotaryGesture={el,id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,axis:null,travel:0,
+           moved:false,box,coarse,rate:model.ratePosition(rateNow())??0,suppress:()=>{suppressUntil=performance.now()+700;}};
+         el.dataset.gestureActive='true';
+         try{el.setPointerCapture(e.pointerId)}catch(_){}
+       });
+       el.addEventListener('pointermove',e=>{
+         const g=rotaryGesture;
+         if(g?.el!==el||g.id!==e.pointerId)return;
+         e.preventDefault();e.stopPropagation();
+         const dx=e.clientX-g.lastX,dy=e.clientY-g.lastY,totalX=e.clientX-g.x,totalY=e.clientY-g.y;
+         g.lastX=e.clientX;g.lastY=e.clientY;
+         if(!g.axis&&Math.hypot(totalX,totalY)>5){g.axis=Math.abs(totalX)>=Math.abs(totalY)?'x':'y';g.moved=true;}
+         if(!g.axis)return;
+         const delta=g.axis==='x'?dx:-dy;
+         if(c.id==='cabin-rate'){
+           g.rate=model.stepRate(g.rate,delta/Math.max(36,g.box.width*.78));
+           setRate(g.rate);
+         }else if(c.id==='flight-ground'){
+           if(Math.abs(totalX)>5)go(totalX<0?'FLT':'GRD');
+         }else{
+           const threshold=Math.max(6,Math.min(18,g.box.width*.105));
+           g.travel+=delta;
+           const count=Math.min(12,Math.trunc(Math.abs(g.travel)/threshold));
+           if(count){const dir=Math.sign(g.travel);g.travel-=dir*threshold*count;
+             if(system==='CPCS'){for(let j=0;j<count;j++)step(dir,e,g.coarse);}
+             else {const previous=g.alt??model.readControl(system,c,received?.state);
+               if(Number.isFinite(previous)){g.alt=previous;for(let j=0;j<count;j++)g.alt=model.stepAltitude(c,g.alt,dir,{coarse:g.coarse});go(g.alt);}}
+           }
+         }
+       });
+       for(const name of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(name,e=>{
+         const g=rotaryGesture;
+         if(g?.el!==el||g.id!==e.pointerId)return;
+         e.preventDefault();e.stopPropagation();
+         if(name==='pointerup'&&!g.moved){
+           const dir=e.clientX<g.box.left+g.box.width/2?-1:1;
+           step(dir,e,g.coarse);
+         }
+         finishRotary(g);
+       });
+     }
      el.addEventListener('click',e=>{
        e.stopPropagation();
+       if(performance.now()<suppressUntil&&e.detail!==0){e.preventDefault();return;}
        const r=el.getBoundingClientRect();
-       const left=system==='CPCS'&&c.kind==='altitude'&&e.detail>0&&e.clientX<r.left+r.width/2;
+       const left=system==='CPCS'&&(c.kind==='altitude'||['flight-ground','cabin-rate'].includes(c.id))&&e.detail>0&&e.clientX<r.left+r.width/2;
        step(e.shiftKey||left?-1:1,e);
      });
      el.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();step(-1,e)});
@@ -245,10 +313,11 @@
    if(holdTimer!==null){clearInterval(holdTimer);holdTimer=null;}
    dispatch(held.control,'NEUTRAL');
  }
- function wireSpring(el,c,direction){
+ function finishRotary(g=rotaryGesture){if(!g||g!==rotaryGesture)return;rotaryGesture=null;delete g.el.dataset.gestureActive;g.suppress();try{if(g.el.hasPointerCapture?.(g.id))g.el.releasePointerCapture(g.id)}catch(_){}}
+ function wireSpring(el,c,direction,{drag=false}={}){
    const start=(dir,id)=>{
      if(activeSpring)return false;
-     activeSpring={element:el,control:c,id};
+     activeSpring={element:el,control:c,id,direction:dir};
      dispatch(c,dir);
      holdTimer=setInterval(()=>sendCommand({type:'ADVANCE',ms:250}),250);
      return true;
@@ -263,7 +332,12 @@
    });
    el.addEventListener('pointermove',e=>{
      if(activeSpring?.element!==el||activeSpring.id!==e.pointerId||!origin)return;
-     if(Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>9)releaseSpring();
+     if(drag){
+       const box=el.getBoundingClientRect();
+       if(Math.abs(e.clientY-origin[1])>Math.max(18,box.height*.8)){releaseSpring();return;}
+       const next=direction(e);
+       if(next!==activeSpring.direction){activeSpring.direction=next;dispatch(c,next);}
+     }else if(Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>9)releaseSpring();
    });
    const release=e=>{
      if(activeSpring?.element!==el)return;
@@ -309,8 +383,9 @@
  root.addEventListener('pointerdown',e=>{
    if(labelGesture&&labelGesture.id!==e.pointerId)labelGesture=null;
    if(activeSpring&&activeSpring.id!==e.pointerId)releaseSpring();
+   if(rotaryGesture&&rotaryGesture.id!==e.pointerId)finishRotary();
  },true);
- window.addEventListener('blur',()=>{labelGesture=null;releaseSpring();});
+ window.addEventListener('blur',()=>{labelGesture=null;releaseSpring();finishRotary();});
  function installDetents(cfg){
    detentHits=[];
    for(const [controlId,positions] of [...Object.entries(cfg.detentLabels||{}),...Object.entries(cfg.springLabels||{})]){
@@ -366,7 +441,7 @@
    return el;
  }
  function build(){
-   releaseSpring();labelGesture=null;
+   releaseSpring();finishRotary();labelGesture=null;ratePreview=null;
    if(layer)layer.remove();
    controls.clear();lamps.clear();digits.clear();detentHits=[];
    layer=root.createElement('div');layer.className='oh22-pressure-controls';layer.dataset.system=system;
@@ -422,7 +497,7 @@
    requestState();
  }
  function dispatch(c,value){
-   try{const payload=model.command(system,c.id,value,received?.state);sendCommand(payload);}
+   try{if(c.id==='cabin-rate'&&typeof value==='string')ratePreview=null;const payload=model.command(system,c.id,value,received?.state);sendCommand(payload);}
    catch(error){caption.textContent=error.message;console.warn('OH22 control rejected',error);}
  }
  function sendCommand(command){
@@ -443,6 +518,7 @@
  function accept(message){
    if(message.system!==system||!message.output||!message.state)return;
    received={state:message.state,output:message.output};
+   if(ratePreview&&Math.abs((model.ratePosition(message.state.cabinRatePosition??message.state.cabinRate)??0)-ratePreview.value)<.00001)ratePreview=null;
    // Read-only feed; never treat the visual lamp test as a pressure malfunction.
    const coreLamps=message.output.lamps||{};
    const packet={system,lamps:{autoFail:coreLamps.autoFail===true,
@@ -466,10 +542,10 @@
    for(const l of cfg.lamps){const n=lamps.get(l.id);if(!n)continue;const lit=lampTest||values[l.id];n.classList.toggle('on',lit);n.dataset.lit=String(lit);n.setAttribute('aria-label',l.label+' '+(lit?'ON':'OFF'));if(n.dataset.asset){const img=n.querySelector('img'),next=faceBase+system+'_'+l.id+'_'+(lit?'ON':'OFF')+'.svg';if(img&&img.src!==next)img.src=next;}}
    for(const c of cfg.controls){
      const n=controls.get(c.id);if(!n)continue;
-     const value=model.readControl(system,c,state),label=n.querySelector('.oh22-control-value');
+     const value=c.id==='cabin-rate'&&ratePreview&&performance.now()-ratePreview.at<900?ratePreview.value:model.readControl(system,c,state),label=n.querySelector('.oh22-control-value');
      if(c.kind==='momentary'){label.textContent='CHECK';continue;}
      label.textContent=value==null?'—':String(value);
-     n.setAttribute('aria-valuetext',String(value));
+     n.setAttribute('aria-valuetext',c.id==='cabin-rate'?String(window.B737CPCSV5?.rateFtMin?.(model.ratePosition(value)??0)??output.standbyRateTargetFtMin)+' ft/min':String(value));
      let angle=0;
      if(c.kind==='altitude')angle=-155+310*(Number(value)-c.min)/(c.max-c.min);
      else if(c.kind==='selector'){
@@ -483,7 +559,7 @@
      }else if(c.visualFamily==='Small Silver'){
        const face=n.querySelector('.oh22-small-silver-face');
        if(system==='CPCS')n.dataset.pose=value;
-       else if(face)face.style.backgroundPosition=(smallSilverFrame(c,value)*25)+'% 50%';
+       if(face)face.style.backgroundPosition=(smallSilverFrame(c,value)*25)+'% 50%';
      }else{
        const img=n.querySelector('img');if(img)img.style.transform='rotate('+angle+'deg)';
      }
@@ -541,7 +617,7 @@
  function setSystem(next){
    if(next!=='CPCS'&&next!=='DCPCS')return;
    if(system===next&&layer?.isConnected){requestState();return;}
-   releaseSpring();labelGesture=null;
+   releaseSpring();finishRotary();labelGesture=null;ratePreview=null;
    system=next;
    if(mount())build();
  }

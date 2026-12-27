@@ -123,9 +123,12 @@
      if(!c.lampFaceCalibration?.asset||c.lamps.length!==4)throw Error('Missing unique '+system+' lamp calibration');
      for(const lamp of c.lamps){if(!validFace(lamp.face)||Math.abs(lamp.face[0]-lamp.xy[0])>.000001||Math.abs(lamp.face[1]-lamp.xy[1])>.000001)throw Error('Invalid '+system+' lamp aperture '+lamp.id);}
    }return true;}
+ function ratePosition(value){const p=typeof value==='string'?({DECR:-1,INDEX:0,INCR:1})[value]:value;return typeof p==='number'&&Number.isFinite(p)&&p>=-1&&p<=1?p:null;}
+ function ratePose(value){const p=ratePosition(value)??0;return p<=0?63*p:174*p;}
+ function stepRate(value,delta){const p=ratePosition(value)??0;if(!Number.isFinite(delta))throw Error('Invalid cabin rate adjustment');return Math.max(-1,Math.min(1,Math.round((p+delta)*1000)/1000));}
  function command(system,controlId,value,state){const c=config(system).controls.find(x=>x.id===controlId);if(!c)throw Error('Unknown '+system+' control '+controlId);
    if(c.kind==='altitude'){if(!Number.isFinite(value)||value<c.min||value>c.max||(system==='DCPCS'&&value%c.step!==0))throw Error('Out of range '+controlId);return system==='DCPCS'?{type:'INPUT',key:c.key,value}:{type:'ALTITUDE',key:c.key,value};}
-   if(c.kind==='selector'){if(!c.states.includes(value))throw Error('Bad detent '+controlId);if(controlId==='press-mode')return {type:'MODE',value};if(controlId==='cabin-rate'&&system==='CPCS')return {type:'CABIN_RATE',value};if(controlId==='flight-ground'&&system==='CPCS')return {type:'FLIGHT_GROUND',value};}
+   if(c.kind==='selector'){if(controlId==='cabin-rate'&&system==='CPCS'&&typeof value==='number'){if(ratePosition(value)===null)throw Error('Bad cabin rate position');return {type:'CABIN_RATE',value};}if(!c.states.includes(value))throw Error('Bad detent '+controlId);if(controlId==='press-mode')return {type:'MODE',value};if(controlId==='cabin-rate'&&system==='CPCS')return {type:'CABIN_RATE',value};if(controlId==='flight-ground'&&system==='CPCS')return {type:'FLIGHT_GROUND',value};}
    if(c.kind==='spring'){if(!c.states.includes(value))throw Error('Bad spring '+controlId);return system==='DCPCS'?{type:'MANUAL_SWITCH',value}:{type:'VALVE_SWITCH',value};}
    if(c.kind==='momentary'&&system==='CPCS'&&value==='CHECK')return {type:'AUTO_CHECK',pressed:true};
    throw Error('Unsupported action '+controlId);
@@ -145,9 +148,9 @@
  const cpcsPlacard=Object.freeze(['−.3','.3','.8','1.4','1.9','2.4','2.9','3.4','3.9','4.4','5.0','5.0','5.1','5.6','6.0','6.4','6.8','7.2','7.6','8.0']);
  function readDisplay(system,d,state){const record=d.stateRoot==='settings'?state?.settings:state?.input;return record?.[d.field]??null;}
  function readControl(system,c,state){if(system==='DCPCS'){const s=state||{};if(c.kind==='altitude')return s.input?.[c.key]??0;if(c.id==='press-mode')return s.selector||'AUTO';if(c.id==='manual-valve')return s.manualCommand||'NEUTRAL';}
- else {const s=state||{};if(c.kind==='altitude')return s.settings?.[c.key]??0;if(c.id==='press-mode')return s.selectedMode||'AUTO';if(c.id==='cabin-rate')return s.cabinRate||'INDEX';if(c.id==='flight-ground')return s.flightGround||'GRD';if(c.id==='manual-valve')return s.valveSwitch||'NEUTRAL';}
+ else {const s=state||{};if(c.kind==='altitude')return s.settings?.[c.key]??0;if(c.id==='press-mode')return s.selectedMode||'AUTO';if(c.id==='cabin-rate')return s.cabinRate==='VARIABLE'?(ratePosition(s.cabinRatePosition)??0):(s.cabinRate||'INDEX');if(c.id==='flight-ground')return s.flightGround||'GRD';if(c.id==='manual-valve')return s.valveSwitch||'NEUTRAL';}
  return null;
  }
  function lamps(system,derived){const values=derived?.lamps||{};return Object.fromEntries(config(system).lamps.map(c=>[c.id,values[c.output]===true]));}
- return Object.freeze({layouts,modes,config,validate,lampFace,command,readControl,readDisplay,lamps,cpcsDigits,stepAltitude,cpcsPlacard});
+ return Object.freeze({layouts,modes,config,validate,lampFace,command,readControl,readDisplay,lamps,cpcsDigits,stepAltitude,ratePosition,ratePose,stepRate,cpcsPlacard});
 });

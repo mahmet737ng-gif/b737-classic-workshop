@@ -1,0 +1,33 @@
+/* Ground Services, native shared aircraft doors. Compact self-contained
+ * schematic, no modification of existing EFB/cockpit camera styling. */
+.efb-doors-slot:empty{display:none}
+.efb-doors-module{margin:0;padding:9px 10px 7px;flex:0 0 auto;border:1px solid #536775;background:#1a2934;color:#edf3f7;border-radius:8px;box-sizing:border-box;font-family:inherit}
+.efb-doors-header{display:flex;align-items:center;justify-content:space-between;font-size:15px;letter-spacing:.04em;margin-bottom:6px}
+.efb-doors-header span{font-size:11px;color:#b8c5cb;font-weight:600;letter-spacing:0}
+.efb-doors-diagram{position:relative;width:100%;height:auto;aspect-ratio:740/240;min-height:0;background:radial-gradient(ellipse at center,#1d313e 0%,#111e28 72%);border:1px solid #405463;border-radius:6px;overflow:hidden}
+.efb-doors-plan{position:absolute;inset:0;pointer-events:none}
+.efb-doors-plan svg{display:block;width:100%;height:100%;overflow:hidden}
+.efb-door-wing,.efb-door-tailplane{fill:#899ca8;stroke:#d6e0e5;stroke-width:1.45;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.efb-door-fuselage{fill:#d7e1e5;stroke:#f3f7f8;stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.efb-door-engine{fill:#647985;stroke:#e0e8eb;stroke-width:1.25;vector-effect:non-scaling-stroke}
+.efb-door-intake{fill:none;stroke:#304752;stroke-width:1.7;vector-effect:non-scaling-stroke}
+.efb-door-flap{fill:none;stroke:#536977;stroke-width:.8;vector-effect:non-scaling-stroke}
+.efb-door-fin{fill:#8fa4af;stroke:#526978;stroke-width:.9;vector-effect:non-scaling-stroke}
+.efb-door-cockpit{fill:#223743;stroke:#465f6c;stroke-width:.6;vector-effect:non-scaling-stroke}
+.efb-door-leader{fill:none;stroke:#7a929f;stroke-width:1.35;stroke-linejoin:round;stroke-linecap:round;opacity:.82}
+.efb-door-leader.underbody{stroke-dasharray:3 2}
+.efb-door-marker{fill:#79cea2;stroke:#20333e;stroke-width:1.4}
+.efb-door-marker[data-open="true"]{fill:#ffc962;stroke:#402b11;stroke-width:1.55}
+.efb-door-marker.underbody{stroke:#b3c5ce;stroke-dasharray:1.7 1.2}
+.efb-doors-side{position:absolute;left:8px;font-size:9px;font-weight:700;color:#9daeb9;letter-spacing:.07em;pointer-events:none}
+.efb-doors-side.right{top:23%;left:9px}
+.efb-doors-side.left{bottom:23%;left:9px}
+.efb-door-button{position:absolute;left:var(--door-x);top:var(--door-y);transform:translate(-50%,-50%);width:20%;max-width:142px;min-height:44px;display:grid;place-content:center;gap:2px;padding:4px 3px;border:1px solid #748c98;border-radius:5px;background:#31444f;color:#f1f5f6;font-size:12px;font-weight:700;line-height:1.05;white-space:nowrap;touch-action:manipulation;cursor:pointer}
+.efb-door-button[data-side="UNDERBODY"]{border-style:dashed}
+.efb-door-button small{font-size:10px;font-weight:700;color:#a6e5bb}
+.efb-door-button[data-open="true"]{border-color:#e8bc5c;background:#674d20;color:#fff4d8}
+.efb-door-button[data-open="true"] small{color:#ffd37a}
+.efb-door-button:disabled{opacity:.55;cursor:not-allowed}
+.efb-door-button:focus-visible{outline:2px solid #72c4ed;outline-offset:2px}
+.efb-doors-status{margin:5px 0 3px;font-size:11px;font-weight:600;color:#d4e0e7}
+.efb-doors-note{font-size:9px;color:#aab8bf;line-height:1.3}

@@ -1,0 +1,312 @@
+/* OH22 exclusively owns its active control layers. Never hide adjacent panels.
+   CPCS and DCPCS have disjoint configurations/DOM; registered source images remain immutable. */
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="flight-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="landing-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="cabin-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="cabin-rate"],
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="pressurization-mode"],
+html.oh22-pressure-config-active #rotaryGuardLayer .mounted-rotary[data-control="pressurization-check"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="flight-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="landing-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="cabin-alt"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="cabin-rate"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="pressurization-mode"],
+html.oh22-pressure-config-active #rotaryGuardLayer .rg-detent-hit[data-control="pressurization-check"],
+html.oh22-pressure-config-active #rotaryGuardLayer .guard-node[data-control="pressurization-check"],
+html.oh22-pressure-config-active .toggle-layer .mounted-toggle[data-control="outflow-manual"],
+html.oh22-pressure-config-active .lights-layer .mounted-light[data-light="press-auto-fail"],
+html.oh22-pressure-config-active .lights-layer .mounted-light[data-light="press-off-sched-descent"],
+html.oh22-pressure-config-active .lights-layer .mounted-light[data-light="press-standby"],
+html.oh22-pressure-config-active .lights-layer .mounted-light[data-light="press-manual"]{
+ display:none!important;pointer-events:none!important;
+}
+.oh22-pressure-controls{
+ position:absolute;inset:0;z-index:8;pointer-events:none;
+ font-family:system-ui,Segoe UI,sans-serif;color:#fff;
+}
+.oh22-pressure-controls [data-role="actuator"],.oh22-pressure-controls [data-role="lamp"]{
+ position:absolute;transform:translate(-50%,-50%);
+}
+.oh22-pressure-controls [data-role="actuator"]{
+ background:transparent;border:0;min-width:0;min-height:0;padding:0;margin:0;box-sizing:border-box;
+ cursor:pointer;pointer-events:auto;touch-action:manipulation;
+ color:inherit;display:grid;place-items:center;
+}
+.oh22-pressure-controls [data-role="actuator"]>img{
+ width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;
+ user-select:none;pointer-events:none;transform-origin:center 45%;
+ transition:transform 110ms cubic-bezier(.2,.85,.3,1);
+}
+/* OH22 DCPCS: photographic white fluted cylinders, 19% smaller at the calibrated sockets.
+   Change appearance only; CPCS and the AUTO/ALTN/MAN mode selector are untouched. */
+.oh22-pressure-controls[data-system="DCPCS"] [data-role="actuator"].oh22-dcpcs-altitude-knob > img{
+ filter:grayscale(1) brightness(2.0) contrast(.90);
+ opacity:1;
+ image-rendering:auto;
+}
+.oh22-pressure-controls [data-role="actuator"]:focus-visible{
+ outline:2px solid #f5e1ac;outline-offset:1px;border-radius:50%;
+}
+.oh22-pressure-controls .oh22-control-value{
+ display:none; /* Physical knobs do not print live value labels across panel legends. */
+ position:absolute;left:50%;top:99%;transform:translateX(-50%);
+ white-space:nowrap;padding:1px 3px;min-width:32px;max-width:145%;
+ overflow:hidden;text-overflow:ellipsis;
+ font:700 9px/1.2 ui-monospace,Consolas,monospace;
+ color:#edfaff;background:#121e2bdb;border-radius:3px;
+ pointer-events:none;text-align:center;
+}
+.oh22-pressure-controls [data-role="lamp"]{
+ /* The photographed panel supplies the amber/green metallic frames.  The
+    dedicated annunciator graphic fills only the INNER face, to avoid
+    duplicate outlines and lamps protruding outside their sockets. */
+ display:flex;justify-content:center;align-items:center;white-space:normal;
+ text-align:center;background:transparent;pointer-events:none;
+ border-radius:0;border:0;box-sizing:border-box;overflow:hidden;
+ font:750 9px/1.15 ui-sans-serif,system-ui;color:#595d60;
+}
+.oh22-pressure-controls [data-role="lamp"].on.amber{
+ color:#ffbd65;text-shadow:0 0 7px #f29c3d;border-color:#8c4c16;background:#362314e8;
+}
+.oh22-pressure-controls [data-role="lamp"].on.green{
+ color:#b7fca9;text-shadow:0 0 7px #65e556;border-color:#4d7f3b;background:#172c1dec;
+}
+.oh22-pressure-controls .oh22-pressure-digits{
+ position:absolute;transform:translate(-50%,-50%);
+ width:32%;height:7%;display:flex;align-items:center;justify-content:center;
+ color:#e7f5fa;pointer-events:none;letter-spacing:.13em;
+ font:700 21px/1.1 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;
+ text-shadow:0 0 3px #94d5ee;
+}
+.oh22-pressure-controls .oh22-pressure-note{
+ /* Engine diagnostics belong in Settings/inspector, not over real cockpit text. */
+ position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);bottom:1%;left:6%;right:6%;pointer-events:none;
+ text-align:center;color:#e8f4f8;font:700 8px/1.1 system-ui;
+ background:#182a39b3;border-radius:2px;
+}
+.oh22-pressure-controls .oh22-pressure-gauge{
+ position:absolute;left:77%;top:26.9%;width:9%;height:10%;transform:translate(-50%,-50%);
+ pointer-events:none;border-radius:50%;display:grid;place-items:center;
+ font:700 8px/1.1 ui-monospace,monospace;color:#d8f3ff;
+}
+.oh22-pressure-controls .oh22-pressure-gauge[data-known="false"]{color:#d7bd8b}
+.oh22-pressure-controls .oh22-pressure-actuator-spring{cursor:ns-resize!important}
+.oh22-pressure-controls .oh22-pressure-spring-hotspot{
+ position:absolute;inset:0;display:flex;pointer-events:auto;
+}
+.oh22-pressure-controls .oh22-pressure-spring-hotspot>span{
+ width:50%;height:100%;cursor:pointer;
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-role="lamp"]{font-size:8px}
+.oh22-pressure-controls [data-role="lamp"].on.amber,
+.oh22-pressure-controls [data-role="lamp"].on.green{
+ background:transparent;border:0;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-digits{
+ font-size:18px;letter-spacing:.08em;color:#e8f5fb;
+}
+.oh22-pressure-controls .oh22-pressure-hotspot{
+ background:transparent!important;border:0!important;box-shadow:none!important;
+ color:transparent!important;
+}
+.oh22-pressure-controls .oh22-pressure-hotspot:hover{
+ outline:1px dashed #e9d19d8a;outline-offset:0;
+}
+.oh22-pressure-controls .oh22-pressure-hotspot:focus-visible{
+ outline:2px solid #ffe0a2;
+}
+/* ALTN is the owner's exact four-character legend: do not use the unrelated
+   archived "ALTEN" graphic. Keep all artwork inside its independent socket. */
+.oh22-pressure-controls [data-role="lamp"].oh22-altn-face{
+ color:#16301b;background:#050807;letter-spacing:.01em;
+ font:800 14px/1 Arial,Helvetica,sans-serif;
+}
+.oh22-pressure-controls [data-role="lamp"].oh22-altn-face.on{
+ color:#90ef8d;text-shadow:0 0 5px #63dc63,0 0 9px #368f40;
+ background:#08140b;
+}
+/* No other lamp face may paint the colored bezel that is baked into each
+   separately approved CPCS/DCPCS background asset. */
+.oh22-pressure-controls [data-role="lamp"]>img{
+ display:block;width:100%;height:100%;object-fit:fill;
+ max-width:none;max-height:none;pointer-events:none;
+}
+
+
+/* Selected CPCS/DCPCS Small Silver toggle faces; invariant metal nut/pivot. */
+.oh22-pressure-controls .oh22-pressure-small-silver{overflow:visible;touch-action:none}
+.oh22-pressure-controls .oh22-small-silver-face{
+ position:absolute;left:50%;top:50%;display:block;width:100%;height:100%;
+ transform:translate(-50%,-50%);pointer-events:none;background-size:500% 100%;
+ background-repeat:no-repeat;background-position:25% 50%;
+ border:0;box-shadow:none;filter:none;opacity:1;user-select:none;
+}
+
+/* OH22-CPCS photo-specific amendments · 2026-10-26
+   Original overhead assets remain unchanged; the fittings below are overlays. */
+.oh22-pressure-controls [data-role="actuator"].oh22-pressure-small-silver{
+  border:0;overflow:visible;touch-action:none;
+}
+.oh22-pressure-controls .oh22-detent-label-hotspot{
+  position:absolute;transform:translate(-50%,-50%);
+  padding:0;margin:0;border:0;background:transparent;color:transparent;
+  pointer-events:auto;cursor:pointer;z-index:7;touch-action:manipulation;
+}
+.oh22-pressure-controls .oh22-detent-label-hotspot:focus-visible,
+.oh22-pressure-controls .oh22-detent-label-hotspot:hover{
+  outline:1px dashed #e8d299;border-radius:3px;
+}
+.oh22-physical-horn-cutout{
+  display:block;position:absolute;transform:translate(-50%,-50%);
+  border:0;background:transparent;border-radius:50%;
+  padding:0;margin:0;cursor:pointer;pointer-events:auto;z-index:1100;
+  touch-action:manipulation;
+}
+.oh22-physical-horn-cutout:focus-visible{
+  outline:2px solid #e1d6a7;outline-offset:2px;
+}
+/* RECESS-ALT-HORN-0001: use the existing approved recessed-pushbutton
+   library face on the separate OH19 fixed cabin-altitude horn cutout.
+   No new photographed panel image, mode selector or annunciator is touched. */
+.oh22-physical-horn-cutout.b737-recess-unit{
+  background:url('../cockpit/assets/recessed-pushbutton-v2.svg?v=RECESS-ALT-HORN-0001') center/100% 100% no-repeat;
+  pointer-events:none;
+  isolation:isolate;
+  box-sizing:border-box;
+  z-index:1100;
+}
+.oh22-physical-horn-cutout .b737-recess-unit__cap{
+  pointer-events:auto;
+  cursor:pointer;
+  touch-action:none;
+}
+.oh22-physical-horn-cutout .b737-recess-unit__cap:focus-visible{
+  outline:2px solid #e1d6a7;
+  outline-offset:2px;
+}
+.oh22-pressure-controls .oh22-pressure-gauge[data-system="CPCS"]{
+  display:block;position:absolute;border:none;border-radius:50%;
+  background:transparent;pointer-events:none;overflow:hidden;
+}
+.oh22-pressure-controls .oh22-pressure-gauge[data-system="CPCS"] .oh22-valve-pointer{
+  position:absolute;left:50%;top:50%;
+  width:5.5%;height:36%;
+  transform-origin:50% 100%;
+  border-radius:40% 40% 25% 25%;
+  background:linear-gradient(90deg,#79818a,#f9faf5 40%,#fbfcf5 65%,#778087);
+  box-shadow:0 0 2px #000b;
+  transition:transform 180ms ease-out;
+}
+.oh22-pressure-controls .oh22-pressure-gauge[data-system="CPCS"] .oh22-valve-hub{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:11%;height:11%;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#f8fcfb,#89919c 58%,#2c333d);
+  box-shadow:0 0 2px #040608;
+}
+html.oh22-diagnostic-visible .oh22-physical-horn-cutout,
+html.oh22-diagnostic-visible .oh22-pressure-controls .oh22-detent-label-hotspot{
+  outline:2px dashed #f4cb61!important;outline-offset:2px;
+}
+
+/* CPCS outflow valve: scale marks from 45 degrees left to 45 degrees right. */
+.oh22-pressure-controls .oh22-pressure-gauge[data-system="CPCS"] .oh22-valve-scale{
+ position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+ fill:none;stroke:#d3d7d2;stroke-width:1.3;stroke-linecap:round;opacity:.72;
+}
+
+/* CPCS only. The original, owner-locked OH22 photo and DCPCS remain untouched. */
+.oh22-pressure-controls[data-system="CPCS"]{container-type:inline-size}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-digits{
+ gap:1.4%;padding:0 2%;box-sizing:border-box;overflow:hidden;
+ color:#f1eee1;text-shadow:0 1px 1px #000;letter-spacing:0;
+ font:700 4.1cqw/.96 "Arial Narrow",Bahnschrift,"Liberation Sans Narrow",sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+.oh22-cpcs-wheel{
+ flex:1 1 0;align-self:stretch;display:grid;place-items:center;min-width:0;
+ border-left:1px solid #676a63;border-right:1px solid #090a0b;
+ background:linear-gradient(180deg,#131416,#303230 47%,#17181a 88%);
+ font-stretch:condensed;
+}
+.oh22-cpcs-wheel-break{margin-left:3.5%}
+.oh22-cpcs-face{
+ position:absolute;inset:0;pointer-events:none;border-radius:50%;
+ background-image:url('./assets/oh22-cpcs/knob-source-atlas.webp');
+ background-size:700% 100%;background-repeat:no-repeat;
+ transition:transform 90ms ease-out;
+}
+.oh22-cpcs-face.oh22-cpcs-inner{inset:14%}
+.oh22-cpcs-index{position:absolute;inset:0;pointer-events:none}
+.oh22-cpcs-index::before{
+ content:"";position:absolute;top:3%;left:47%;width:6%;height:25%;border-radius:1px;
+ background:#41494c;box-shadow:0 0 1px #f4f4e3;
+}
+.oh22-cpcs-placard{
+ position:absolute;left:9.35%;top:84.55%;width:81.3%;height:12.95%;
+ pointer-events:none;clip-path:polygon(0 0,100% 0,100% 84%,96% 84%,96% 100%,4% 100%,4% 84%,0 84%);
+}
+/* Only the fitted CPCS control layer uses the new texture. Keep full plate bounds. */
+.oh22-pressure-controls[data-system="CPCS"] {
+ --photo:url('./assets/oh22-cpcs/cpcs-smooth-v2.webp');
+ background:var(--photo) center/100% 100% no-repeat;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-digits {
+ padding:0 .25%;gap:1%;background:#0c0d0f;line-height:1;font-size:3.8cqw;
+ border-radius:4%;font-family:"Arial Narrow","Liberation Sans Narrow",Arial,sans-serif;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-cpcs-wheel {
+ border:0;box-shadow:inset .1cqw 0 #ffffff12;overflow:hidden;
+ font-weight:600;letter-spacing:-.09em;padding-right:.09em;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-cpcs-placard{
+ left:10.35%;top:83.45%;width:79.3%;height:12.65%;clip-path:none;border-radius:.6cqw;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-cpcs-face{
+ background-image:var(--photo);background-repeat:no-repeat;background-color:#171719;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-cpcs-inner{inset:20%}
+.oh22-cpcs-face[data-frame="0"]{background-size:759.03% auto;background-position:19.705% 36.32%}
+.oh22-cpcs-face[data-frame="1"]{background-size:723.84% auto;background-position:51.33% 21.95%}
+.oh22-cpcs-face[data-frame="2"]{background-size:723.84% auto;background-position:77.34% 67.09%}
+.oh22-cpcs-face[data-frame="3"]{background-size:674.69% auto;background-position:18.904% 66.301%}
+.oh22-cpcs-face[data-frame="4"]{background-size:700.64% auto;background-position:52.934% 53.744%}
+.oh22-cpcs-face[data-frame="5"]{background-size:1124.49% auto;background-position:20.93% 65.52%}
+.oh22-cpcs-face[data-frame="6"]{background-size:1167.74% auto;background-position:52.958% 53.56%}
+.oh22-cpcs-index::before{content:none}
+.oh22-pressure-controls[data-system="CPCS"] [data-control="manual-valve"]::before,
+.oh22-pressure-controls[data-system="CPCS"] [data-control="flight-ground"]::before{
+ content:"";position:absolute;pointer-events:none;background:var(--photo) no-repeat;background-size:100cqw auto;
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-control="manual-valve"]::before{
+ left:30%;top:-8%;width:41%;height:47%;background-position:-75cqw -64cqw;border-radius:28%;
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-control="flight-ground"]::before{
+ left:4%;top:29%;width:42%;height:48%;background-position:-43cqw -80cqw;border-radius:22%;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-small-silver-face{
+ background-image:var(--photo);transition:transform 85ms ease-out;
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-control="flight-ground"] .oh22-small-silver-face{
+ background-size:792.03% auto;background-position:46.70% 71.23%;
+ clip-path:polygon(7% 36%,23% 31%,34% 20%,52% 11%,84% 30%,84% 69%,52% 89%,26% 70%,9% 66%);
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-pose="GRD"] .oh22-small-silver-face{transform:translate(-50%,-50%) scaleX(-1)}
+.oh22-pressure-controls[data-system="CPCS"] [data-control="manual-valve"] .oh22-small-silver-face{
+ height:115%;background-size:738.51% auto;background-position:74.98% 43.7%;
+ clip-path:polygon(34% 0,69% 0,66% 22%,90% 35%,88% 68%,70% 82%,44% 86%,14% 75%,8% 39%,35% 20%);
+}
+.oh22-pressure-controls[data-system="CPCS"] [data-pose="OPEN"] .oh22-small-silver-face{transform:translate(-50%,-50%) scaleY(-1)}
+.oh22-pressure-controls[data-system="CPCS"] [data-pose="NEUTRAL"] .oh22-small-silver-face{transform:translate(-50%,-50%) scaleY(.82)}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-gauge[data-system="CPCS"]{
+ background:radial-gradient(ellipse at 40% 35%,#27272a,#151518 76%,#07080b);box-shadow:inset 0 .4cqw 1cqw #050507;
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-gauge .oh22-valve-scale{stroke:#faf6eb;stroke-width:2;opacity:1}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-gauge .oh22-valve-pointer{
+ width:23%;height:46%;clip-path:polygon(47% 0,53% 0,100% 95%,50% 100%,0 95%);
+ background:linear-gradient(95deg,#deded9,#fffdf5 40%,#ece9e2);
+}
+.oh22-pressure-controls[data-system="CPCS"] .oh22-pressure-gauge .oh22-valve-hub{
+ width:25%;height:25%;background:linear-gradient(155deg,#303132,#161618);
+ box-shadow:0 -.15cqw .2cqw #aaa;
+}
+.oh22-pressure-controls[data-system="CPCS"][data-check="true"] [data-control="press-mode"] .oh22-cpcs-index{transform:rotate(-60deg)!important}

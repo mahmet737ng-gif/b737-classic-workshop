@@ -1,0 +1,14 @@
+.uefis-face .uefis-terr-stencil-bed{position:absolute;z-index:1;pointer-events:none;
+ background:linear-gradient(145deg,#46545e,#3e4b54 63%,#3e4b56);
+ box-shadow:0 0 8px 3px #42505a;border-radius:6%;
+}
+.uefis-face .uefis-new-stencil{position:absolute;z-index:2;pointer-events:none;
+ display:grid;place-items:center;color:#f5f5f1;font:700 3.2cqw/1 'Arial Narrow',Arial,sans-serif}
+.uefis-face .uefis-push-terr{outline:2px solid #e8eded!important;outline-offset:3px;border-radius:4%!important}
+.uefis-face .uefis-push-terr:active,.uefis-face .uefis-push-wxr:active{filter:brightness(.7)}
+
+.uefis-face .uefis-push[data-lit=false] .uefis-on{
+ background:linear-gradient(#1b2326,#080a0c);border-color:#353f43;color:transparent;box-shadow:none;
+}
+.uefis-face .uefis-push[data-lit=true] .uefis-on{color:#0d1216;background:linear-gradient(160deg,#fcffff,#d9dedd);
+ border-color:#dde7e7;box-shadow:0 0 5px #fafefd82}

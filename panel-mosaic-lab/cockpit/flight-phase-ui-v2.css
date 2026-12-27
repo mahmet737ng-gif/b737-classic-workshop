@@ -1,0 +1,96 @@
+#flightScenarioDialog.fp-v1{
+ --fp-text:#edf5f8;--fp-muted:#a8bec8;--fp-edge:#365664;--fp-accent:#70dacf;
+ width:min(770px,calc(100vw - 28px));max-width:calc(100vw - 28px);
+ max-height:calc(100dvh - 28px);margin:auto;padding:18px 22px;
+ box-sizing:border-box;overflow:auto;overscroll-behavior:contain;color-scheme:dark;
+ background:linear-gradient(150deg,#1b333d,#10232e 65%);color:var(--fp-text);
+ border:1px solid #51717e;border-radius:16px;box-shadow:0 20px 70px #070d1288;
+}
+#flightScenarioDialog.fp-v1::backdrop{background:#071019bd}
+#flightScenarioDialog.fp-v1 [hidden],#flightScenarioDialog.fp-v1 .fp-native-setup{display:none!important}
+#flightScenarioDialog.fp-v1 .flight-head{gap:12px}
+#flightScenarioDialog.fp-v1 .fp-title{display:grid;gap:4px}
+#flightScenarioDialog.fp-v1 .fp-kicker{color:var(--fp-accent);font-size:10px;font-weight:750;letter-spacing:.14em}
+#flightScenarioDialog.fp-v1 #flightScenarioTitle{color:var(--fp-text);font-size:clamp(23px,4vw,32px);letter-spacing:-.025em}
+#flightScenarioDialog.fp-v1 #flightScenarioClose{width:42px;height:42px;padding:0;line-height:1}
+#flightScenarioDialog.fp-v1 .flight-sub{color:var(--fp-muted);margin:7px 0 16px}
+#flightScenarioDialog.fp-v1 .fp-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:#0d202a;border:1px solid var(--fp-edge);border-radius:11px}
+#flightScenarioDialog.fp-v1 button{min-height:42px;max-width:100%;font:650 12px system-ui}
+#flightScenarioDialog.fp-v1 button:focus-visible,#flightScenarioDialog.fp-v1 input:focus-visible,#flightScenarioDialog.fp-v1 select:focus-visible{outline:2px solid #9bf0e9;outline-offset:2px}
+#flightScenarioDialog.fp-v1 .fp-tab{border-color:transparent;background:transparent;padding:4px;color:#c1d5dd;min-width:0}
+#flightScenarioDialog.fp-v1 .fp-tab[aria-selected=true]{border-color:#68cbbf;background:#1f4949;color:#ecfffd}
+#flightScenarioDialog.fp-v1 .fp-heading{margin:0 0 3px;font-size:16px;color:var(--fp-text)}
+#flightScenarioDialog.fp-v1 .fp-note{margin:0 0 10px;color:var(--fp-muted);font:12px/1.5 system-ui}
+#flightScenarioDialog.fp-v1 .fp-pane{padding:16px 0 4px;min-width:0}
+#flightScenarioDialog.fp-v1 .fp-card,#flightScenarioDialog.fp-v1 .flight-numbers{
+ padding:13px;border:1px solid var(--fp-edge);border-radius:10px;background:#102632;grid-template-columns:repeat(3,minmax(0,1fr));
+}
+#flightScenarioDialog.fp-v1 .fp-card label,#flightScenarioDialog.fp-v1 .flight-numbers label{font-size:12px;min-width:0}
+#flightScenarioDialog.fp-v1 .fp-card select,#flightScenarioDialog.fp-v1 input:not([type=checkbox],[type=radio]),#flightScenarioDialog.fp-v1 .fp-pane select{
+ box-sizing:border-box;max-width:100%;min-width:0;min-height:40px;font-size:14px;border:1px solid #52717e;
+}
+#flightScenarioDialog.fp-v1 input[type=radio]{width:auto;margin:0;accent-color:var(--fp-accent)}
+#flightScenarioDialog.fp-v1 .phase-choice{flex-direction:row;align-items:center}
+#flightScenarioDialog.fp-v1 .fp-manual-note{margin:14px 0 6px}
+#flightScenarioDialog.fp-v1 .fp-field-help{grid-column:1/-1;color:var(--fp-muted);line-height:1.5}
+#flightScenarioDialog.fp-v1 #advancedScenarioBlock,#flightScenarioDialog.fp-v1 #instructorScenarioPresets,#flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel{
+ margin:10px 0;padding:13px;border:1px solid var(--fp-edge);border-radius:10px;background:#102632;
+}
+#flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel .phase-action{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel label{display:inline-flex;margin:3px 8px 8px 0;min-width:min(185px,42%);}
+#flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel h3{margin:0}
+#flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel p{color:var(--fp-muted);margin:4px 0 8px}
+#flightScenarioDialog.fp-v1 [data-training-manual-fd]{align-items:end}
+#flightScenarioDialog.fp-v1 .fp-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--fp-edge);padding:11px 0 0}
+#flightScenarioDialog.fp-v1 .fp-footer-controls,#flightScenarioDialog.fp-v1 .fp-footer-controls .flight-actions{margin:0}
+#flightScenarioDialog.fp-v1 .fp-summary{color:var(--fp-muted);font:600 11px/1.5 system-ui}
+#flightScenarioDialog.fp-v1 button.flight-primary{background:#63d0c3;border-color:#94e4db;color:#0b211f}
+#flightScenarioDialog.fp-v1 #flightScenarioStatus,#flightScenarioDialog.fp-v1 #cockpitScenarioStatus{font:12px/1.5 system-ui;overflow-wrap:anywhere;margin:9px 0;min-height:0}
+#flightScenarioDialog.fp-v1 #cockpitScenarioStatus:empty{display:none}
+#flightScenarioDialog.fp-v1 [data-error=true]{color:#ffb5a7}
+#flightScenarioDialog.fp-v1 .fp-control-actions{align-items:center}
+html:is([data-crew-role="captain"],[data-crew-role="firstOfficer"],[data-crew-role="observer"]) #flightScenarioDialog.fp-v1 :is(#advancedScenarioBlock,#instructorScenarioPresets){display:none!important}
+@media(max-width:610px){
+ #flightScenarioDialog.fp-v1{padding:12px;width:calc(100vw - 16px);max-width:calc(100vw - 16px)}
+ #flightScenarioDialog.fp-v1 .fp-card,#flightScenarioDialog.fp-v1 .flight-numbers{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
+ #flightScenarioDialog.fp-v1 .fp-tabs{gap:2px;padding:3px}
+ #flightScenarioDialog.fp-v1 .fp-tab{font-size:11px;padding:3px 1px}
+ #flightScenarioDialog.fp-v1 #unifiedLiveFailurePanel label{box-sizing:border-box;width:100%;margin-right:0}
+}
+#flightScenarioDialog.fp-v1 .fp-weather,#flightScenarioDialog.fp-v1 .fp-ground-help{margin-top:10px}
+
+/* Flight Phase presentation only: retain native control nodes but expose
+   only the three requested tabs and actionable errors. */
+#flightScenarioDialog.fp-v1 [data-owner-flt-suppressed],
+#flightScenarioDialog.fp-v1 #flightScenarioStatus:not([data-error=true]),
+#flightScenarioDialog.fp-v1 #flightScenarioStatus[data-fp-owner-diagnostic=true],
+#flightScenarioDialog.fp-v1 #cockpitScenarioStatus:not([data-error=true]),
+#flightScenarioDialog.fp-v1 #flightServicesMessage:not([data-error=true]),
+#flightScenarioDialog.fp-v1 #flightFuelStatus:not([data-error=true]),
+#flightScenarioDialog.fp-v1 .fp-error-only:not([data-error=true]),
+#flightScenarioDialog.fp-v1 .flight-service-hint,
+#flightScenarioDialog.fp-v1 .flight-service-legacy,
+#flightScenarioDialog.fp-v1 #flightFuelPowerState{display:none!important}
+#flightScenarioDialog.fp-v1 .fp-tabs{margin-top:12px}
+#flightScenarioDialog.fp-v1 .fp-footer{justify-content:flex-end}
+#flightScenarioDialog.fp-v1 #flightServices{margin-top:12px;padding-top:0;border-top:0}
+#flightScenarioDialog.fp-v1 #flightPhasePane-aircraft #flightAero{width:100%;margin-bottom:4px}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons button{width:100%;min-height:44px;background:#233a4b;border:1px solid #6b8190;color:#edf5f8;border-radius:7px}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons button[data-service-state=connected]{background:#196548;border-color:#70c7a2}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons button[data-service-state=connecting]{background:#075895;border-color:#71c5ff;animation:fp-service-flash .5s ease-in-out infinite alternate}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons button[data-service-state=disconnecting]{background:#9e3037;border-color:#ffa0a4;animation:fp-service-flash .5s ease-in-out infinite alternate}
+#flightScenarioDialog.fp-v1 .fp-ground-buttons button:disabled:not([aria-busy=true]){opacity:.55}
+@keyframes fp-service-flash{from{filter:brightness(.7)}to{filter:brightness(1.3)}}
+@media(prefers-reduced-motion:reduce){
+ #flightScenarioDialog.fp-v1 .fp-ground-buttons button{animation:none!important}
+}
+#flightScenarioDialog.fp-v1 .flight-fuel-rows{margin:0;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#flightScenarioDialog.fp-v1 .flight-fuel-row{padding:8px;gap:4px}
+#flightScenarioDialog.fp-v1 .flight-fuel-row strong{font-size:11px}
+@media(max-width:390px){
+ #flightScenarioDialog.fp-v1 .flight-fuel-rows{grid-template-columns:1fr}
+ #flightScenarioDialog.fp-v1 .fp-ground-buttons{gap:4px}
+ #flightScenarioDialog.fp-v1 .fp-ground-buttons button{font-size:11px;padding:4px}
+}
+

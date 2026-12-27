@@ -1,0 +1,990 @@
+{
+  "sampleRate": 24000,
+  "format": "pcm_s16le",
+  "voice": "am_michael",
+  "modelSha256": "ae315a79b623f244700e4afb9246c46a26066782e049ba174bf3ba433970ee9c",
+  "banks": [
+    {
+      "file": "atis-bank-01.wav",
+      "sha256": "4935bcd03fe20fb99b38e33ffd4b969e77899363e962e05c489f7293b02f1151",
+      "samples": 586155,
+      "bytes": 1172354
+    },
+    {
+      "file": "atis-bank-02.wav",
+      "sha256": "cb11583bb2f7ac7bfb6c285ec9906768776fce0be4dbae7496c3f8d91f434731",
+      "samples": 879067,
+      "bytes": 1758178
+    },
+    {
+      "file": "atis-bank-03.wav",
+      "sha256": "976b249628e5a9f30660611d3191d45b0e32ff8fb19c4a214340d5ff7a2a328b",
+      "samples": 249087,
+      "bytes": 498218
+    },
+    {
+      "file": "atis-bank-04.wav",
+      "sha256": "73c96fd9e18d2cf7c6398439f0f60193a1565bfaa1ce6c0d95d3ee9bc5d8ca63",
+      "samples": 23806,
+      "bytes": 47656
+    },
+    {
+      "file": "atis-bank-05.wav",
+      "sha256": "83ea29d2b011d82f8be9ff8e10d70bd62325dc2e2bb79066ba7d209faa371e8f",
+      "samples": 702907,
+      "bytes": 1405858
+    },
+    {
+      "file": "atis-bank-06.wav",
+      "sha256": "aea82df87a95eb00dda5d36a1b07c8cc63e2b67536eecfcfe81aa085bed7088a",
+      "samples": 188150,
+      "bytes": 376344
+    },
+    {
+      "file": "atis-bank-07.wav",
+      "sha256": "01004ad4f08f611fb846b754675e930936195bfcd01c0545b9e399e4a263072c",
+      "samples": 351133,
+      "bytes": 702310
+    },
+    {
+      "file": "atis-bank-08.wav",
+      "sha256": "cf88bb7d00a84ac6bf56df52c9ab991ebb4976d7858118673c40323f10e515d5",
+      "samples": 540552,
+      "bytes": 1081148
+    },
+    {
+      "file": "atis-bank-09.wav",
+      "sha256": "2c6b9a4437ec5fb152f05cecdfa1dd1c89068cf0e4c13899a667a06025fae166",
+      "samples": 34366,
+      "bytes": 68776
+    },
+    {
+      "file": "atis-bank-10.wav",
+      "sha256": "2781e056594c46f9f022bbdee579acfe2af6f7018dd828d61239a653787f9290",
+      "samples": 442882,
+      "bytes": 885808
+    },
+    {
+      "file": "atis-bank-11.wav",
+      "sha256": "b76929772d06da8fadce33b6f9fa9d8467100828c6cee201c7f70938c4b81106",
+      "samples": 60526,
+      "bytes": 121096
+    },
+    {
+      "file": "atis-bank-12.wav",
+      "sha256": "f89a31938f5362d513eb351c7fa148f899e663dcfa95c3c1cb5fb8f2e047b87f",
+      "samples": 61726,
+      "bytes": 123496
+    }
+  ],
+  "clips": {
+    "zero": {
+      "bank": 0,
+      "startSample": 0,
+      "lengthSamples": 13943
+    },
+    "one": {
+      "bank": 0,
+      "startSample": 14183,
+      "lengthSamples": 7943
+    },
+    "two": {
+      "bank": 0,
+      "startSample": 22366,
+      "lengthSamples": 8183
+    },
+    "three": {
+      "bank": 0,
+      "startSample": 30789,
+      "lengthSamples": 7943
+    },
+    "four": {
+      "bank": 0,
+      "startSample": 38972,
+      "lengthSamples": 10103
+    },
+    "five": {
+      "bank": 0,
+      "startSample": 49315,
+      "lengthSamples": 10823
+    },
+    "six": {
+      "bank": 0,
+      "startSample": 60378,
+      "lengthSamples": 4583
+    },
+    "seven": {
+      "bank": 0,
+      "startSample": 65201,
+      "lengthSamples": 9383
+    },
+    "eight": {
+      "bank": 0,
+      "startSample": 74824,
+      "lengthSamples": 6263
+    },
+    "niner": {
+      "bank": 0,
+      "startSample": 81327,
+      "lengthSamples": 14183
+    },
+    "nine": {
+      "bank": 0,
+      "startSample": 95750,
+      "lengthSamples": 11783
+    },
+    "alfa": {
+      "bank": 0,
+      "startSample": 107773,
+      "lengthSamples": 12743
+    },
+    "bravo": {
+      "bank": 0,
+      "startSample": 120756,
+      "lengthSamples": 12503
+    },
+    "charlie": {
+      "bank": 0,
+      "startSample": 133499,
+      "lengthSamples": 16343
+    },
+    "delta": {
+      "bank": 0,
+      "startSample": 150082,
+      "lengthSamples": 12743
+    },
+    "echo": {
+      "bank": 0,
+      "startSample": 163065,
+      "lengthSamples": 12983
+    },
+    "foxtrot": {
+      "bank": 0,
+      "startSample": 176288,
+      "lengthSamples": 19463
+    },
+    "golf": {
+      "bank": 0,
+      "startSample": 195991,
+      "lengthSamples": 13223
+    },
+    "hotel": {
+      "bank": 0,
+      "startSample": 209454,
+      "lengthSamples": 16583
+    },
+    "india": {
+      "bank": 0,
+      "startSample": 226277,
+      "lengthSamples": 12503
+    },
+    "juliett": {
+      "bank": 0,
+      "startSample": 239020,
+      "lengthSamples": 15383
+    },
+    "kilo": {
+      "bank": 0,
+      "startSample": 254643,
+      "lengthSamples": 13703
+    },
+    "lima": {
+      "bank": 0,
+      "startSample": 268586,
+      "lengthSamples": 12023
+    },
+    "mike": {
+      "bank": 0,
+      "startSample": 280849,
+      "lengthSamples": 9143
+    },
+    "november": {
+      "bank": 0,
+      "startSample": 290232,
+      "lengthSamples": 16103
+    },
+    "oscar": {
+      "bank": 0,
+      "startSample": 306575,
+      "lengthSamples": 12983
+    },
+    "papa": {
+      "bank": 0,
+      "startSample": 319798,
+      "lengthSamples": 10343
+    },
+    "quebec": {
+      "bank": 0,
+      "startSample": 330381,
+      "lengthSamples": 13703
+    },
+    "romeo": {
+      "bank": 0,
+      "startSample": 344324,
+      "lengthSamples": 16583
+    },
+    "sierra": {
+      "bank": 0,
+      "startSample": 361147,
+      "lengthSamples": 13943
+    },
+    "tango": {
+      "bank": 0,
+      "startSample": 375330,
+      "lengthSamples": 16823
+    },
+    "uniform": {
+      "bank": 0,
+      "startSample": 392393,
+      "lengthSamples": 20903
+    },
+    "victor": {
+      "bank": 0,
+      "startSample": 413536,
+      "lengthSamples": 12023
+    },
+    "whiskey": {
+      "bank": 0,
+      "startSample": 425799,
+      "lengthSamples": 12983
+    },
+    "x-ray": {
+      "bank": 0,
+      "startSample": 439022,
+      "lengthSamples": 14423
+    },
+    "yankee": {
+      "bank": 0,
+      "startSample": 453685,
+      "lengthSamples": 14183
+    },
+    "zulu": {
+      "bank": 0,
+      "startSample": 468108,
+      "lengthSamples": 10103
+    },
+    "thousand": {
+      "bank": 0,
+      "startSample": 478451,
+      "lengthSamples": 18023
+    },
+    "hundred": {
+      "bank": 0,
+      "startSample": 496714,
+      "lengthSamples": 13463
+    },
+    "left": {
+      "bank": 0,
+      "startSample": 510417,
+      "lengthSamples": 12743
+    },
+    "right": {
+      "bank": 0,
+      "startSample": 523400,
+      "lengthSamples": 8423
+    },
+    "centre": {
+      "bank": 0,
+      "startSample": 532063,
+      "lengthSamples": 12263
+    },
+    "plus": {
+      "bank": 0,
+      "startSample": 544566,
+      "lengthSamples": 12983
+    },
+    "minus": {
+      "bank": 0,
+      "startSample": 557789,
+      "lengthSamples": 16823
+    },
+    "and": {
+      "bank": 0,
+      "startSample": 574852,
+      "lengthSamples": 11063
+    },
+    "mehrabad airport": {
+      "bank": 1,
+      "startSample": 0,
+      "lengthSamples": 33623
+    },
+    "mashhad shahid hashemi nejad airport": {
+      "bank": 1,
+      "startSample": 33863,
+      "lengthSamples": 78743
+    },
+    "shiraz airport": {
+      "bank": 1,
+      "startSample": 112846,
+      "lengthSamples": 27143
+    },
+    "ahvaz airport": {
+      "bank": 1,
+      "startSample": 140229,
+      "lengthSamples": 26183
+    },
+    "esfahan airport": {
+      "bank": 1,
+      "startSample": 166652,
+      "lengthSamples": 34103
+    },
+    "london heathrow": {
+      "bank": 1,
+      "startSample": 200995,
+      "lengthSamples": 28343
+    },
+    "jakarta soekarno hatta": {
+      "bank": 1,
+      "startSample": 229578,
+      "lengthSamples": 53063
+    },
+    "information": {
+      "bank": 1,
+      "startSample": 282881,
+      "lengthSamples": 20903
+    },
+    "time": {
+      "bank": 1,
+      "startSample": 304024,
+      "lengthSamples": 14423
+    },
+    "departure runway": {
+      "bank": 1,
+      "startSample": 318687,
+      "lengthSamples": 30503
+    },
+    "landing runway": {
+      "bank": 1,
+      "startSample": 349430,
+      "lengthSamples": 27383
+    },
+    "suggested simulator runway direction": {
+      "bank": 1,
+      "startSample": 377053,
+      "lengthSamples": 60263
+    },
+    "not confirmed active runway": {
+      "bank": 1,
+      "startSample": 437556,
+      "lengthSamples": 53543
+    },
+    "wind calm": {
+      "bank": 1,
+      "startSample": 491339,
+      "lengthSamples": 25703
+    },
+    "wind": {
+      "bank": 1,
+      "startSample": 517282,
+      "lengthSamples": 12503
+    },
+    "variable": {
+      "bank": 1,
+      "startSample": 530025,
+      "lengthSamples": 16823
+    },
+    "degrees": {
+      "bank": 1,
+      "startSample": 547088,
+      "lengthSamples": 19703
+    },
+    "knots": {
+      "bank": 1,
+      "startSample": 567031,
+      "lengthSamples": 14423
+    },
+    "metres per second": {
+      "bank": 1,
+      "startSample": 581694,
+      "lengthSamples": 29063
+    },
+    "kilometres per hour": {
+      "bank": 1,
+      "startSample": 610997,
+      "lengthSamples": 35063
+    },
+    "gusting": {
+      "bank": 1,
+      "startSample": 646300,
+      "lengthSamples": 13943
+    },
+    "direction varying between": {
+      "bank": 1,
+      "startSample": 660483,
+      "lengthSamples": 46823
+    },
+    "visibility": {
+      "bank": 1,
+      "startSample": 707546,
+      "lengthSamples": 19703
+    },
+    "one zero kilometres or more": {
+      "bank": 1,
+      "startSample": 727489,
+      "lengthSamples": 54983
+    },
+    "less than": {
+      "bank": 1,
+      "startSample": 782712,
+      "lengthSamples": 14663
+    },
+    "more than": {
+      "bank": 1,
+      "startSample": 797615,
+      "lengthSamples": 14903
+    },
+    "five zero metres": {
+      "bank": 1,
+      "startSample": 812758,
+      "lengthSamples": 35063
+    },
+    "metres": {
+      "bank": 1,
+      "startSample": 848061,
+      "lengthSamples": 15863
+    },
+    "over": {
+      "bank": 1,
+      "startSample": 864164,
+      "lengthSamples": 14663
+    },
+    "statute miles": {
+      "bank": 2,
+      "startSample": 0,
+      "lengthSamples": 28823
+    },
+    "temperature": {
+      "bank": 2,
+      "startSample": 29063,
+      "lengthSamples": 19463
+    },
+    "dew point": {
+      "bank": 2,
+      "startSample": 48766,
+      "lengthSamples": 18743
+    },
+    "qnh": {
+      "bank": 2,
+      "startSample": 67749,
+      "lengthSamples": 24263
+    },
+    "altimeter": {
+      "bank": 2,
+      "startSample": 92252,
+      "lengthSamples": 23063
+    },
+    "no significant change": {
+      "bank": 2,
+      "startSample": 115555,
+      "lengthSamples": 42023
+    },
+    "acknowledge information": {
+      "bank": 2,
+      "startSample": 157818,
+      "lengthSamples": 35543
+    },
+    "on initial contact": {
+      "bank": 2,
+      "startSample": 193601,
+      "lengthSamples": 36263
+    },
+    "cavok": {
+      "bank": 2,
+      "startSample": 230104,
+      "lengthSamples": 18743
+    },
+    "light": {
+      "bank": 3,
+      "startSample": 0,
+      "lengthSamples": 7703
+    },
+    "rain": {
+      "bank": 3,
+      "startSample": 7943,
+      "lengthSamples": 15623
+    },
+    "few clouds": {
+      "bank": 4,
+      "startSample": 0,
+      "lengthSamples": 26183
+    },
+    "scattered clouds": {
+      "bank": 4,
+      "startSample": 26423,
+      "lengthSamples": 30503
+    },
+    "broken clouds": {
+      "bank": 4,
+      "startSample": 57166,
+      "lengthSamples": 30023
+    },
+    "overcast": {
+      "bank": 4,
+      "startSample": 87429,
+      "lengthSamples": 23543
+    },
+    "vertical visibility": {
+      "bank": 4,
+      "startSample": 111212,
+      "lengthSamples": 36983
+    },
+    "no significant cloud": {
+      "bank": 4,
+      "startSample": 148435,
+      "lengthSamples": 40343
+    },
+    "no cloud detected": {
+      "bank": 4,
+      "startSample": 189018,
+      "lengthSamples": 35543
+    },
+    "sky clear": {
+      "bank": 4,
+      "startSample": 224801,
+      "lengthSamples": 25703
+    },
+    "clear": {
+      "bank": 4,
+      "startSample": 250744,
+      "lengthSamples": 12983
+    },
+    "unavailable": {
+      "bank": 4,
+      "startSample": 263967,
+      "lengthSamples": 22823
+    },
+    "cumulonimbus": {
+      "bank": 4,
+      "startSample": 287030,
+      "lengthSamples": 29543
+    },
+    "towering cumulus": {
+      "bank": 4,
+      "startSample": 316813,
+      "lengthSamples": 31223
+    },
+    "feet": {
+      "bank": 4,
+      "startSample": 348276,
+      "lengthSamples": 8663
+    },
+    "cumulonimbus to the": {
+      "bank": 4,
+      "startSample": 357179,
+      "lengthSamples": 32663
+    },
+    "minimum visibility": {
+      "bank": 4,
+      "startSample": 390082,
+      "lengthSamples": 34103
+    },
+    "north": {
+      "bank": 4,
+      "startSample": 424425,
+      "lengthSamples": 10103
+    },
+    "northeast": {
+      "bank": 4,
+      "startSample": 434768,
+      "lengthSamples": 19223
+    },
+    "east": {
+      "bank": 4,
+      "startSample": 454231,
+      "lengthSamples": 11063
+    },
+    "southeast": {
+      "bank": 4,
+      "startSample": 465534,
+      "lengthSamples": 21143
+    },
+    "south": {
+      "bank": 4,
+      "startSample": 486917,
+      "lengthSamples": 11303
+    },
+    "southwest": {
+      "bank": 4,
+      "startSample": 498460,
+      "lengthSamples": 23303
+    },
+    "west": {
+      "bank": 4,
+      "startSample": 522003,
+      "lengthSamples": 12503
+    },
+    "northwest": {
+      "bank": 4,
+      "startSample": 534746,
+      "lengthSamples": 19943
+    },
+    "runway": {
+      "bank": 4,
+      "startSample": 554929,
+      "lengthSamples": 16103
+    },
+    "visual range": {
+      "bank": 4,
+      "startSample": 571272,
+      "lengthSamples": 27383
+    },
+    "varying to": {
+      "bank": 4,
+      "startSample": 598895,
+      "lengthSamples": 22103
+    },
+    "increasing": {
+      "bank": 4,
+      "startSample": 621238,
+      "lengthSamples": 20183
+    },
+    "decreasing": {
+      "bank": 4,
+      "startSample": 641661,
+      "lengthSamples": 25463
+    },
+    "no distinct trend": {
+      "bank": 4,
+      "startSample": 667364,
+      "lengthSamples": 35303
+    },
+    "weather": {
+      "bank": 5,
+      "startSample": 0,
+      "lengthSamples": 10583
+    },
+    "no significant weather": {
+      "bank": 5,
+      "startSample": 10823,
+      "lengthSamples": 31943
+    },
+    "in the vicinity": {
+      "bank": 5,
+      "startSample": 43006,
+      "lengthSamples": 23063
+    },
+    "heavy": {
+      "bank": 5,
+      "startSample": 66309,
+      "lengthSamples": 11063
+    },
+    "shallow": {
+      "bank": 5,
+      "startSample": 77612,
+      "lengthSamples": 12023
+    },
+    "partial": {
+      "bank": 5,
+      "startSample": 89875,
+      "lengthSamples": 14423
+    },
+    "patches of": {
+      "bank": 5,
+      "startSample": 104538,
+      "lengthSamples": 22583
+    },
+    "low drifting": {
+      "bank": 5,
+      "startSample": 127361,
+      "lengthSamples": 24503
+    },
+    "blowing": {
+      "bank": 5,
+      "startSample": 152104,
+      "lengthSamples": 17543
+    },
+    "showers of": {
+      "bank": 5,
+      "startSample": 169887,
+      "lengthSamples": 18023
+    },
+    "abadan airport": {
+      "bank": 6,
+      "startSample": 0,
+      "lengthSamples": 25463
+    },
+    "kish airport": {
+      "bank": 6,
+      "startSample": 25703,
+      "lengthSamples": 20663
+    },
+    "kermanshah airport": {
+      "bank": 6,
+      "startSample": 46606,
+      "lengthSamples": 30743
+    },
+    "bandar abbas airport": {
+      "bank": 6,
+      "startSample": 77589,
+      "lengthSamples": 42263
+    },
+    "qeshm airport": {
+      "bank": 6,
+      "startSample": 120092,
+      "lengthSamples": 24743
+    },
+    "tabriz airport": {
+      "bank": 6,
+      "startSample": 145075,
+      "lengthSamples": 27863
+    },
+    "chabahar konarak airport": {
+      "bank": 6,
+      "startSample": 173178,
+      "lengthSamples": 48023
+    },
+    "rasht airport": {
+      "bank": 6,
+      "startSample": 221441,
+      "lengthSamples": 30023
+    },
+    "imam khomeini airport": {
+      "bank": 6,
+      "startSample": 251704,
+      "lengthSamples": 38423
+    },
+    "kerman airport": {
+      "bank": 6,
+      "startSample": 290367,
+      "lengthSamples": 23303
+    },
+    "sabzevar airport": {
+      "bank": 6,
+      "startSample": 313910,
+      "lengthSamples": 36983
+    },
+    "thunderstorm with": {
+      "bank": 7,
+      "startSample": 0,
+      "lengthSamples": 26183
+    },
+    "freezing": {
+      "bank": 7,
+      "startSample": 26423,
+      "lengthSamples": 15383
+    },
+    "thunderstorm": {
+      "bank": 7,
+      "startSample": 42046,
+      "lengthSamples": 22823
+    },
+    "drizzle": {
+      "bank": 7,
+      "startSample": 65109,
+      "lengthSamples": 12503
+    },
+    "snow": {
+      "bank": 7,
+      "startSample": 77852,
+      "lengthSamples": 12983
+    },
+    "snow grains": {
+      "bank": 7,
+      "startSample": 91075,
+      "lengthSamples": 28103
+    },
+    "ice crystals": {
+      "bank": 7,
+      "startSample": 119418,
+      "lengthSamples": 25943
+    },
+    "ice pellets": {
+      "bank": 7,
+      "startSample": 145601,
+      "lengthSamples": 23543
+    },
+    "hail": {
+      "bank": 7,
+      "startSample": 169384,
+      "lengthSamples": 11303
+    },
+    "small hail or snow pellets": {
+      "bank": 7,
+      "startSample": 180927,
+      "lengthSamples": 57623
+    },
+    "unknown precipitation": {
+      "bank": 7,
+      "startSample": 238790,
+      "lengthSamples": 42263
+    },
+    "mist": {
+      "bank": 7,
+      "startSample": 281293,
+      "lengthSamples": 9623
+    },
+    "fog": {
+      "bank": 7,
+      "startSample": 291156,
+      "lengthSamples": 12983
+    },
+    "smoke": {
+      "bank": 7,
+      "startSample": 304379,
+      "lengthSamples": 10823
+    },
+    "volcanic ash": {
+      "bank": 7,
+      "startSample": 315442,
+      "lengthSamples": 29543
+    },
+    "widespread dust": {
+      "bank": 7,
+      "startSample": 345225,
+      "lengthSamples": 27623
+    },
+    "sand": {
+      "bank": 7,
+      "startSample": 373088,
+      "lengthSamples": 14423
+    },
+    "haze": {
+      "bank": 7,
+      "startSample": 387751,
+      "lengthSamples": 13463
+    },
+    "spray": {
+      "bank": 7,
+      "startSample": 401454,
+      "lengthSamples": 15863
+    },
+    "dust or sand whirls": {
+      "bank": 7,
+      "startSample": 417557,
+      "lengthSamples": 37223
+    },
+    "squalls": {
+      "bank": 7,
+      "startSample": 455020,
+      "lengthSamples": 19703
+    },
+    "funnel cloud": {
+      "bank": 7,
+      "startSample": 474963,
+      "lengthSamples": 24743
+    },
+    "sandstorm": {
+      "bank": 7,
+      "startSample": 499946,
+      "lengthSamples": 19943
+    },
+    "duststorm": {
+      "bank": 7,
+      "startSample": 520129,
+      "lengthSamples": 20183
+    },
+    "this is": {
+      "bank": 8,
+      "startSample": 0,
+      "lengthSamples": 17783
+    },
+    "airport": {
+      "bank": 8,
+      "startSample": 18023,
+      "lengthSamples": 16103
+    },
+    "bushehr airport": {
+      "bank": 9,
+      "startSample": 0,
+      "lengthSamples": 28583
+    },
+    "persian gulf airport": {
+      "bank": 9,
+      "startSample": 28823,
+      "lengthSamples": 32903
+    },
+    "ilam airport": {
+      "bank": 9,
+      "startSample": 61966,
+      "lengthSamples": 25223
+    },
+    "sanandaj airport": {
+      "bank": 9,
+      "startSample": 87429,
+      "lengthSamples": 32663
+    },
+    "payam airport": {
+      "bank": 9,
+      "startSample": 120332,
+      "lengthSamples": 35063
+    },
+    "birjand airport": {
+      "bank": 9,
+      "startSample": 155635,
+      "lengthSamples": 30983
+    },
+    "gorgan airport": {
+      "bank": 9,
+      "startSample": 186858,
+      "lengthSamples": 27623
+    },
+    "noshahr airport": {
+      "bank": 9,
+      "startSample": 214721,
+      "lengthSamples": 31943
+    },
+    "ramsar airport": {
+      "bank": 9,
+      "startSample": 246904,
+      "lengthSamples": 31463
+    },
+    "sari dasht-e-naz airport": {
+      "bank": 9,
+      "startSample": 278607,
+      "lengthSamples": 48743
+    },
+    "ardabil airport": {
+      "bank": 9,
+      "startSample": 327590,
+      "lengthSamples": 28583
+    },
+    "urmia airport": {
+      "bank": 9,
+      "startSample": 356413,
+      "lengthSamples": 27863
+    },
+    "yazd airport": {
+      "bank": 9,
+      "startSample": 384516,
+      "lengthSamples": 28583
+    },
+    "zahedan airport": {
+      "bank": 9,
+      "startSample": 413339,
+      "lengthSamples": 29303
+    },
+    "baghdad airport": {
+      "bank": 10,
+      "startSample": 0,
+      "lengthSamples": 27863
+    },
+    "najaf airport": {
+      "bank": 10,
+      "startSample": 28103,
+      "lengthSamples": 32183
+    },
+    "runway in use": {
+      "bank": 11,
+      "startSample": 0,
+      "lengthSamples": 29543
+    },
+    "runways in use": {
+      "bank": 11,
+      "startSample": 29783,
+      "lengthSamples": 31703
+    }
+  },
+  "completedGroups": [
+    "numeric-nato",
+    "core-names-phrases",
+    "priority-weather",
+    "clouds-visibility",
+    "core-weather",
+    "other-airports",
+    "weather",
+    "opening",
+    "iran-atis-airports",
+    "iraq-atis-airports",
+    "runway-language"
+  ]
+}

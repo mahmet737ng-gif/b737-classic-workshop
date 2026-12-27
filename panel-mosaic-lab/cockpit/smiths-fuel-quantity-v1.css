@@ -1,0 +1,28 @@
+.smiths-fuel-quantity {
+  position: absolute;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+}
+.smiths-fuel-quantity > * {
+  position: absolute;
+  border-radius: 50%;
+  background: url("./assets/smiths-fuel-quantity-v1.webp") var(--smiths-column, 0%) 0 / 300% 400% no-repeat;
+}
+.smiths-fuel-quantity > .smiths-qty-test,
+.smiths-fuel-quantity > .smiths-qty-test:hover,
+.smiths-fuel-quantity > .smiths-qty-test:active,
+.smiths-fuel-quantity > .smiths-qty-test:focus {
+  padding: 0;
+  border: 0;
+  background: transparent url("./assets/smiths-fuel-quantity-v1.webp") 0 100% / 300% 400% no-repeat;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+.smiths-fuel-quantity[data-preview="held"] > .smiths-qty-test {
+  filter: brightness(.72);
+}
+.smiths-qty-test:focus-visible {
+  outline: 2px solid white;
+}

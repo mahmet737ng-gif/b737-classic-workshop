@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unified · B737 Classic aerodynamics</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09131f;color:#e8f0f8;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1130px;margin:auto;padding:20px}header,.row,.keys{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.2;margin:5px 0 0;letter-spacing:-.7px}small,.key,dt{font:600 11px/1.45 system-ui;letter-spacing:1.4px;text-transform:uppercase;color:#9eb7cd}small{color:#55dfcd}button,select{background:#19344b;border:1px solid #3c5971;border-radius:7px;padding:9px 11px;font:inherit;color:#f1f8ff;cursor:pointer}button:hover,button[aria-pressed=true]{background:#21516b;border-color:#65cfdf}
+section,aside,details{border:1px solid #263d52;border-radius:13px;background:#101f30;padding:17px;margin-top:14px}
+.grid{display:grid;grid-template-columns:245px 1fr;gap:14px}aside{display:flex;flex-direction:column;gap:14px}article{min-width:0}label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;color:#c3d6e5}output{color:#fff;font-weight:650}input{width:100%;margin:1px 0;accent-color:#5cd9cc;height:21px;cursor:pointer}select{padding:7px}h2{font-size:16px;margin:0}p{color:#aac0d4;margin:8px 0 0;font-size:13px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 0}dl{margin:0}dd{font-size:clamp(18px,2.4vw,27px);font-weight:620;margin:3px 0 0}canvas{width:100%;height:230px;display:block;touch-action:pan-y}.ruler{height:60px;margin-top:8px}.keys{justify-content:flex-start;font-size:12px;color:#bfd0de}.keys i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}#zone{font-size:13px;font-weight:700}#compare{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;white-space:nowrap}td,th{padding:9px 8px;border-bottom:1px solid #263d52}th{font-size:11px;color:#aac0d4;font-weight:550}td:first-child,th:first-child{text-align:left}tr:first-child td{color:#65dfce}summary{cursor:pointer;font-weight:650}.hint{color:#ffcb78;font-size:12px}#drag{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:12px 0}.meta{margin-top:11px}button:disabled{opacity:.5}#readout{color:#7ee8d7}footer{margin-top:14px;color:#94adc2;font-size:12px}
+@media(max-width:720px){main{padding:12px}.grid{display:flex;flex-direction:column;gap:0}aside{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;order:1}article{display:contents}#margin{order:0}#curves{order:2}#detail{order:3}section,aside{padding:13px}.stats{grid-template-columns:1fr 1fr}.stats dd{font-size:21px}label,select{font-size:12px}aside>label:first-child,aside>.hint{grid-column:span 2}canvas{height:195px}.row h2{font-size:15px}header>div:last-child{width:100%}button{padding:7px 10px}dt{font-size:10px}}
+</style>
+<main><header><div><small>Unified &nbsp; / &nbsp; 737 Classic</small><h1>Aerodynamics</h1></div>
+<div class="row"><button id="live" hidden>Live flight</button><button id="reset">Reset</button><button id="download">Export CSV</button></div></header>
+<p id="info">Independent scenario · Changes here do not move the aircraft.</p>
+<div class="grid"><aside id="controls">
+<label>Aircraft <select id="model"><option>737-300</option><option>737-300W</option><option>737-400</option><option>737-500</option><option>737-500W</option></select></label>
+<label>Flaps <select id="flap"></select></label>
+<label>Gear <select id="gear"><option value="0">UP</option><option value="1" selected>DOWN</option></select></label>
+<label>Engines <select id="count"><option>2</option><option>1</option><option>0</option></select></label>
+</aside>
+<article><section id="margin"><div class="row"><h2>Low-speed margin</h2><span id="zone"></span></div>
+<div class="stats" id="speeds"></div><canvas class="ruler" id="ruler" aria-label="Low speed zones and indicated speed"></canvas>
+<p id="readout"></p></section>
+<section id="curves"><div class="row"><h2>Forces by airspeed</h2><select id="pair"><option>Thrust &amp; drag</option><option>Lift &amp; weight</option></select></div>
+<div class="stats" id="forces"></div><canvas id="chart" aria-label="Airplane forces versus indicated speed"></canvas>
+<div class="keys" id="legend"></div><p>Tap the graph to select a speed. The dotted line marks the current IAS. Lift follows the flight path demand until it reaches the lift limit.</p></section>
+<section id="detail"><div class="row"><h2>Drag breakdown</h2><span id="total"></span></div><div id="drag"></div><div id="split" class="keys"></div></section></article></div>
+<section><div class="row"><h2>Configuration comparison</h2><span class="key">Same speed, mass, bank and power</span></div>
+<div id="compare"></div><p>Acceleration is the instantaneous change in true airspeed. Excess power is expressed as an equivalent climb or descent rate. A lift deficit prevents a steady flight path.</p></section>
+<details><summary>Reference data and estimates</summary>
+<p>QRH Rev 06 · 737-300 20K. The fit uses 35 terminal and final-approach points on PDF page 599, the 54 t climb schedule on page 598 and 63 gear-down cruise points on page 633. The 300 and 500 use the simulator’s QRH VREF tables. The 400 uses final approach speeds from page 488 minus 10 kt. FCOM 10.30.14 defines the red and yellow indications.</p>
+<p>The stall estimate uses VREF / 1.22 for landing flaps. Clean and intermediate settings use a fitted schedule. Shaker is 7.5–8.5% above estimated stall. The yellow limit uses a further √1.30 factor. These are training assumptions. The model approximates a coordinated turn and caps lift at available CLmax. It cannot predict measured angle of attack, high-altitude buffet, icing or recovery behavior.</p>
+<p>Speedbrake travel is estimated from lever position above ARMED to FLIGHT DETENT. Full in-flight extension reduces modeled maximum lift coefficient by 14.5% and adds 0.032 to drag coefficient. Winglet, transonic, post-stall, engine-out and off-reference effects are estimated. The chart holds configuration and engine settings fixed. Live force values can differ from the curves during transitions or QRH engine-out and climb corrections.</p></details>
+<footer>TRAINING ESTIMATES ONLY · Never use for aircraft operation, speed selection or flight planning.</footer></main>
+<script src="../../engine/flight/classic-low-speed-envelope-v1.js?ghRelease=f71a6b12c0ea60d2"></script>
+<script>
+'use strict';
+const A=window.B737ClassicLowSpeedEnvelopeV1,$=id=>document.getElementById(id);
+const green='#53dfc2',orange='#ffc070',blue='#6ac1ff',pink='#ff7e88',white='#eaf4ff',colors=[blue,'#a28afa',green,orange,pink,'#ef99ee','#ff9774','#b0c9d7','#9ea4ff'];
+const specs=[['ias','IAS','kt',60,360,145,1],['mass','Gross mass','t',30,75,54,.5],['bank','Bank','°',0,60,0,1],['brake','Speedbrake','%',0,100,0,1],['n1','N1 per engine','%',22,100,62,1],['alt','Altitude','ft',0,39000,0,500],['isa','ISA deviation','°C',-30,35,0,1],['vs','Vertical speed','ft/min',-4500,4500,0,100]];
+for(const f of A.DETENTS)$('flap').add(new Option(f||'UP',f));
+for(const [id,title,u,min,max,value,step] of specs)$('controls').insertAdjacentHTML('beforeend','<label>'+title+'<output id="'+id+'Val"></output><input id="'+id+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"></label>');
+$('controls').insertAdjacentHTML('beforeend','<span class="hint" id="hint"></span>');
+const val=k=>Number($(k).value),fmt=v=>v.toFixed(1),signed=v=>(v>0?'+':'')+fmt(v),kn=v=>fmt(v/1000);
+const stat=(title,value,c=white)=>'<dl><dt>'+title+'</dt><dd style="color:'+c+'">'+value+'</dd></dl>';
+const key=(name,color)=>'<span><i style="background:'+color+'"></i>'+name+'</span>';
+let live=false,latest,plane,engines,rating,rows;
+function setLive(active){live=active;$('live').setAttribute('aria-pressed',active);$('live').textContent=active?'Live · Explore':'Live flight';}
+function reset(){
+ setLive(false);$('flap').value=30;$('model').value='737-300';$('count').value=2;$('gear').value=1;
+ for(const [id,,,,,x] of specs)$(id).value=x;
+ render();
+}
+function sample(){
+ if(!live)return;
+ const s=parent.B737UnifiedFlightScenarioV1?.getState?.();
+ if(!s?.airborne||!s.propulsion||!s.aeroEnvelope||!Number.isFinite(s.propulsion.weightN)){setLive(false);$('info').textContent='Live flight needs an airborne scenario. Showing independent estimates.';return;}
+ latest=s;
+ const values={model:s.model||'737-300',flap:s.flapLever,gear:Math.round(s.gearExtension||0),count:s.propulsion.engineCount??0,ias:s.iasKt,mass:(s.massKg||54000)/1000,bank:Math.abs(s.bankDeg),brake:s.spoilerFraction*100,n1:s.propulsion.n1Equivalent,alt:s.altitudeFt,isa:s.aeroEnvelope.air?.isa??0,vs:s.vsFpm};
+ for(const k in values)$(k).value=values[k];
+ render();
+}
+function canvas(id){
+ const el=$(id),w=el.clientWidth,h=el.clientHeight,d=Math.min(devicePixelRatio||1,2);
+ el.width=w*d;el.height=h*d;const c=el.getContext('2d');c.scale(d,d);c.font='11px system-ui';return {c,w,h};
+}
+function line(c,x,y,x2,y2,color,width=1){c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.strokeStyle=color;c.lineWidth=width;c.stroke()}
+function draw(a){
+ const {c,w,h}=canvas('ruler'),lo=Math.min(a.stallKt-22,plane.iasKt-10),hi=Math.max(a.minimumManeuverKt+25,plane.iasKt+10),x=v=>5+(w-10)*(v-lo)/(hi-lo);
+ let left=5;
+ for(const [v,col] of [[a.stallKt,'#ad384d'],[a.stickShakerKt,pink],[a.minimumManeuverKt,orange],[hi,'#22675f']]){
+  c.fillStyle=col;c.fillRect(left,23,x(v)-left,12);left=x(v);
+ }
+ c.fillStyle=white;c.textAlign='center';const here=x(plane.iasKt);
+ line(c,here,16,here,40,white,2);c.fillText(fmt(plane.iasKt)+' kt',Math.max(28,Math.min(w-28,here)),12);
+ c.fillStyle='#aac0d4';c.fillText('Stall',x(a.stallKt)-10,53);c.fillText('Maneuver',x(a.minimumManeuverKt)+2,53);
+ const {c:g,w:W,h:H}=canvas('chart'),p=36,b=H-24,r=W-12,xx=v=>p+(r-p)*(v-60)/300;
+ const lift=valIndex(),ks=lift?['liftN','weightN','maxLiftN']:['thrustN','dragN'],cols=lift?[green,white,blue]:[blue,orange];
+ const max=lift?Math.ceil(Math.max(a.weightN*1.35,a.liftDemandN*1.15)/100000)*100:Math.ceil(Math.max(100,...rows.map(v=>Math.max(v.dragN,v.thrustN)/1000))/40)*40;
+ const yy=v=>b-(b-18)*v/max;
+ g.textAlign='right';g.fillStyle='#9eb7cd';g.fillText('kN',p-6,11);
+ for(let i=0;i<5;i++){const y=yy(i*max/4);line(g,p,y,r,y,'#2c4154');g.fillText(Math.round(i*max/4),p-6,y+4)}
+ g.textAlign='center';for(let i=60;i<=360;i+=60)g.fillText(i,xx(i),H-6);
+ g.save();g.beginPath();g.rect(p,16,r-p,b-15);g.clip();
+ for(const [lo,hi,col] of [[60,a.stickShakerKt,'#cd52651e'],[a.stickShakerKt,a.minimumManeuverKt,'#ffb34e22']]){
+  g.fillStyle=col;g.fillRect(xx(lo),16,xx(hi)-xx(lo),b-16)
+ }
+ ks.forEach((k,i)=>{g.beginPath();g.strokeStyle=cols[i];g.lineWidth=i===0?3:2;g.setLineDash(i===1&&lift?[5,5]:[]);
+ rows.forEach(v=>g.lineTo(xx(v.ias),yy(v[k]/1000)));g.stroke()});
+ g.setLineDash([3,4]);line(g,xx(plane.iasKt),16,xx(plane.iasKt),b,white);g.restore();
+ $('legend').innerHTML=(lift?['Lift','Weight','Lift capacity']:['Thrust','Drag']).map((k,i)=>key(k,cols[i])).join('')+'<span>IAS (kt)</span><span> · '+fmt(a.air.v*3600/1852)+' KTAS · M '+a.air.mach.toFixed(3)+'</span>';
+}
+function valIndex(){return $('pair').selectedIndex===1}
+function point(x){return A.point(x,engines,rating)}
+function render(){
+ const model=$('model').value,f=val('flap');
+ rating=model==='737-400'?22000:model.includes('500')?18500:20000;
+ plane={airborne:true,model,iasKt:val('ias'),altitudeFt:val('alt'),oatC:15-.0019812*Math.min(36089,val('alt'))+val('isa'),vsFpm:val('vs'),flapActual:f,flapLever:f,bankDeg:val('bank'),spoilerFraction:val('brake')/100,gearExtension:val('gear'),massKg:val('mass')*1000};
+ engines=[1,2].map(n=>({running:n<=val('count'),n1Percent:val('n1')}));
+ if(live){plane={...latest,slatExtension:latest.autoSlatTrainingFraction};rating=latest.propulsion.ratedThrustLbf||rating;engines=latest.propulsion.engineCount===null?null:latest.lastObservedEngines||engines}
+ for(const [id,,unit] of specs)$(id+'Val').textContent=$(id).value+' '+unit;
+ const a=point(plane),p=live?latest.propulsion:a,s=plane.iasKt;
+ const flapLimit=[340,230,230,225,210,195,190,185,158][A.DETENTS.indexOf(plane.flapLever)];
+ const warn=s>flapLimit?'Above modeled configuration limit.':'';
+ const state=s<a.stallKt?['BELOW EST. STALL',pink]:s<=a.stickShakerKt?['SHAKER',pink]:s<a.minimumManeuverKt?['MANEUVER MARGIN LOW',orange]:['ABOVE YELLOW BAND',green];
+ $('info').textContent=(live?'Live · '+plane.model+' · Actual flap '+fmt(plane.flapActual)+' · Gear '+Math.round(100*plane.gearExtension)+'%':'Independent scenario · No aircraft controls change')+' · '+rating/1000+'K · Training estimates'+(live&&a.massSource==='ASSUMED_54000_KG'?' · Assumed 54 t':'');
+ $('zone').textContent=state[0];$('zone').style.color=state[1];
+ $('speeds').innerHTML=stat('Stall · kt',fmt(a.stallKt),pink)+stat('Shaker · kt',fmt(a.stickShakerKt),orange)+stat('Maneuver · kt',fmt(a.minimumManeuverKt),orange)+stat('IAS − stall',signed(s-a.stallKt),state[1]);
+ $('readout').textContent='Yellow band '+fmt(a.stickShakerKt)+'–'+fmt(a.minimumManeuverKt)+' kt · Width '+fmt(a.minimumManeuverKt-a.stickShakerKt)+' kt · Load '+a.loadFactor.toFixed(2)+' g';
+ $('forces').innerHTML=stat('Thrust · kN',kn(p.thrustN),blue)+stat('Drag · kN',kn(p.dragN),orange)+stat('Lift · kN',kn(p.liftN),green)+stat('Weight · kN',kn(p.weightN));
+ $('hint').textContent=[warn,a.extrapolated?'Outside VREF weight range.':'',a.air.mach>.82?'High Mach extrapolation.':'',a.deficit>0?'Lift shortfall '+kn(a.liftDemandN-a.liftN)+' kN.':'',a.airframe!=='300'?'Drag and thrust estimated from 300 fit.':''].join(' ');
+ const terms=Object.entries(p.dragParts||a.parts).filter(e=>Math.abs(e[1])>5);
+ $('total').textContent=kn(p.dragN)+' kN';
+ $('drag').innerHTML=terms.filter(e=>e[1]>0).map(([k,v],i)=>'<div style="background:'+colors[i]+';flex:'+v+'"></div>').join('');
+ $('split').innerHTML=terms.map(([k,v],i)=>key(k.slice(0,-1)+' '+kn(v),colors[i])).join('');
+ rows=Array.from({length:301},(_,i)=>({ias:60+i,...point({...plane,iasKt:60+i})}));
+ draw(a);
+ let html='<table><thead><tr><th>Case</th><th>Stall · kt</th><th>Shaker · kt</th><th>Drag · kN</th><th>TAS · kt/s</th><th>Excess · ft/min</th></tr></thead><tbody>';
+ for(const [name,y] of [['Selected',{}],['Gear up',{gearExtension:0}],['Gear down',{gearExtension:1}],['Speedbrake down',{spoilerFraction:0}],['Flight detent',{spoilerFraction:1}],['Wings level',{bankDeg:0}],['Clean',{flapActual:0,flapLever:0,gearExtension:0,spoilerFraction:0}]]){
+  const t=point({...plane,...y});
+  html+='<tr><td>'+name+'</td><td>'+fmt(t.stallKt)+'</td><td>'+fmt(t.stickShakerKt)+'</td><td>'+kn(t.dragN)+'</td><td>'+t.accelerationKtSec.toFixed(2)+'</td><td>'+(t.deficit>0?'Lift deficit':Math.round(t.signedExcessFpm))+'</td></tr>';
+ }
+ $('compare').innerHTML=html+'</tbody></table>';
+}
+$('controls').oninput=()=>{setLive(false);render()};$('reset').onclick=reset;$('pair').onchange=render;
+$('chart').onclick=e=>{const box=e.target.getBoundingClientRect();$('ias').value=Math.round(60+300*(e.clientX-box.left-36)/(box.width-48));setLive(false);render()};
+$('download').onclick=()=>{
+ const lines=['model,mass_kg,alt_ft,flap,gear_fraction,spoiler_fraction,bank_deg,engine_rating_lb,n1_left,n1_right,vs_fpm,ias_kt,tas_kt,mach,thrust_N,lift_N,weight_N,drag_N,stall_est_kt,shaker_est_kt,maneuver_est_kt,margin_kt,accel_kt_s,excess_fpm,lift_deficit_N'];
+ for(const t of rows)lines.push([plane.model,t.massKg,plane.altitudeFt,t.flapActual,t.gearExtension,t.spoilerFraction,plane.bankDeg,rating,...[0,1].map(n=>engines?.[n]?.running?engines[n].n1Percent:0),plane.vsFpm,t.ias,t.air.v*3600/1852,t.air.mach,t.thrustN,t.liftN,t.weightN,t.dragN,t.stallKt,t.stickShakerKt,t.minimumManeuverKt,t.stallMarginKt,t.accelerationKtSec,t.signedExcessFpm,t.liftDemandN-t.liftN].map(x=>typeof x==='number'?+x.toFixed(4):x).join(','));
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));link.download='Classic-estimates.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+reset();addEventListener('resize',render);
+function connected(){try{return window!==parent&&parent.B737UnifiedFlightScenarioV1}catch{return false}}
+if(connected()){$('live').hidden=false;$('live').onclick=()=>{setLive(!live);if(live)sample();else render()};if(parent.B737UnifiedFlightScenarioV1.getState()?.airborne){setLive(true);sample()}setInterval(sample,600)}
+</script></html>

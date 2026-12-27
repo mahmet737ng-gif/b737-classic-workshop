@@ -1,0 +1,1089 @@
+{
+  "schema": "b737/owner18-guard-runtime/v1",
+  "version": "GUARD-OWNER18-20261028-PHOTO-PHYSICAL-FIT-R5",
+  "primaryCount": 17,
+  "total": 18,
+  "artworkRoot": "../assets/locked/2026-10-23/Switches/guard/",
+  "imageFiles": {
+    "black": {
+      "closed": "Black_Guarded_CLOSED.png",
+      "open_up": "Black_Guarded_Open_UP.png",
+      "open_center": "Black_Guarded_Open_CENTER.png",
+      "open_down": "Black_Guarded_Open_DOWN.png"
+    },
+    "red": {
+      "closed": "Red_Guarded_CLOSED.png",
+      "open_up": "Red_Guarded_Open_UP.png",
+      "open_center": "Red_Guarded_Open_CENTER.png",
+      "open_down": "Red_Guarded_Open_DOWN.png"
+    }
+  },
+  "rules": {
+    "rotateDegrees": {
+      "top": 0,
+      "left": -90,
+      "right": 90,
+      "bottom": 180
+    },
+    "twoStateImages": [
+      "UP",
+      "DOWN"
+    ],
+    "threeStateImages": [
+      "UP",
+      "CENTER",
+      "DOWN"
+    ],
+    "tapClosed": "open",
+    "tapOpen": "cover closes; lever advances detent",
+    "tapDetentLabel": "only with cover open; direct set on single-pointer release over the same printed label, cancel on pan, pinch or pointer cancellation",
+    "doubleTap": "no separate action (pointerup handles individual taps)",
+    "dragLever": "detent change on single-pointer release along transformed photo axis",
+    "multiTouch": "cancel pending gesture without changing detent or cover",
+    "escape": "close",
+    "rightClick": "close",
+    "statePersistence": "sessionStorage",
+    "closeOnGuard": "return-to-individual-FCOM-protected-detent",
+    "onCloseIrreversible": "retain irreversible event latch (no system reset)",
+    "hoverBackground": "transparent, no hover/pressed fill"
+  },
+  "labelHitRegions": {
+    "flight-control-a": [
+      {
+        "value": "STBY RUD",
+        "rectPx": [
+          24,
+          136,
+          97,
+          77
+        ]
+      },
+      {
+        "value": "OFF",
+        "rectPx": [
+          35,
+          235,
+          77,
+          43
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          21,
+          291,
+          103,
+          43
+        ]
+      }
+    ],
+    "flight-control-b": [
+      {
+        "value": "STBY RUD",
+        "rectPx": [
+          470,
+          132,
+          100,
+          77
+        ]
+      },
+      {
+        "value": "OFF",
+        "rectPx": [
+          475,
+          235,
+          80,
+          43
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          471,
+          290,
+          96,
+          44
+        ]
+      }
+    ],
+    "spoiler-a": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          48,
+          748,
+          75,
+          46
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          56,
+          831,
+          65,
+          46
+        ]
+      }
+    ],
+    "spoiler-b": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          470,
+          748,
+          77,
+          46
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          470,
+          832,
+          65,
+          45
+        ]
+      }
+    ],
+    "alternate-flaps-master": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          654,
+          411,
+          75,
+          46
+        ]
+      },
+      {
+        "value": "ARM",
+        "rectPx": [
+          653,
+          594,
+          78,
+          43
+        ]
+      }
+    ],
+    "battery-master": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          346,
+          1161,
+          81,
+          44
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          346,
+          1284,
+          61,
+          44
+        ]
+      }
+    ],
+    "generator-disconnect-1": [
+      {
+        "value": "DISCONNECT",
+        "rectPx": [
+          123,
+          281,
+          246,
+          48
+        ]
+      }
+    ],
+    "generator-disconnect-2": [
+      {
+        "value": "DISCONNECT",
+        "rectPx": [
+          832,
+          281,
+          246,
+          48
+        ]
+      }
+    ],
+    "standby-power": [
+      {
+        "value": "BAT",
+        "rectPx": [
+          393,
+          419,
+          96,
+          44
+        ]
+      },
+      {
+        "value": "OFF",
+        "rectPx": [
+          554,
+          419,
+          91,
+          44
+        ]
+      },
+      {
+        "value": "AUTO",
+        "rectPx": [
+          701,
+          419,
+          118,
+          44
+        ]
+      }
+    ],
+    "emergency-exit-lights": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          775,
+          341,
+          167,
+          74
+        ]
+      },
+      {
+        "value": "ARMED",
+        "rectPx": [
+          775,
+          491,
+          244,
+          71
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          775,
+          642,
+          121,
+          73
+        ]
+      }
+    ],
+    "bus-transfer": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          289,
+          476,
+          36,
+          110
+        ]
+      },
+      {
+        "value": "AUTO",
+        "rectPx": [
+          693,
+          465,
+          39,
+          135
+        ]
+      }
+    ],
+    "passenger-oxygen": [
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          1184,
+          578,
+          63,
+          25
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          1222,
+          616,
+          23,
+          22
+        ]
+      }
+    ],
+    "flight-recorder-test": [
+      {
+        "value": "TEST",
+        "rectPx": [
+          1389,
+          409,
+          47,
+          19
+        ]
+      },
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          1449,
+          409,
+          69,
+          19
+        ]
+      }
+    ],
+    "antiskid": [
+      {
+        "value": "OFF",
+        "rectPx": [
+          20,
+          673,
+          35,
+          22
+        ]
+      },
+      {
+        "value": "ON",
+        "rectPx": [
+          23,
+          599,
+          32,
+          21
+        ]
+      }
+    ],
+    "gpws-flap-inhibit": [
+      {
+        "value": "INHIBIT",
+        "rectPx": [
+          685,
+          1382,
+          46,
+          26
+        ]
+      },
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          680,
+          1554,
+          59,
+          18
+        ]
+      }
+    ],
+    "gpws-gear-inhibit": [
+      {
+        "value": "INHIBIT",
+        "rectPx": [
+          755,
+          1382,
+          53,
+          26
+        ]
+      },
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          750,
+          1554,
+          61,
+          18
+        ]
+      }
+    ],
+    "gpws-terrain-inhibit": [
+      {
+        "value": "INHIBIT",
+        "rectPx": [
+          606,
+          1382,
+          68,
+          26
+        ]
+      },
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          608,
+          1554,
+          59,
+          18
+        ]
+      }
+    ],
+    "stab-trim": [
+      {
+        "value": "OVERRIDE",
+        "rectPx": [
+          888,
+          1176,
+          59,
+          22
+        ]
+      },
+      {
+        "value": "NORMAL",
+        "rectPx": [
+          887,
+          1238,
+          59,
+          22
+        ]
+      }
+    ]
+  },
+  "controls": [
+    {
+      "id": "flight-control-a",
+      "label": "FLT CONTROL A",
+      "panel": "OH07",
+      "rectPx": [
+        126,
+        91,
+        165,
+        265
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "STBY RUD",
+        "OFF",
+        "ON"
+      ],
+      "confidence": "owner-visual-feedback-fit-provisional",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "9.10.1",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          126,
+          91,
+          165,
+          265
+        ],
+        "hinge": "top",
+        "panel": "OH07",
+        "color": "black"
+      }
+    },
+    {
+      "id": "flight-control-b",
+      "label": "FLT CONTROL B",
+      "panel": "OH07",
+      "rectPx": [
+        296,
+        91,
+        165,
+        265
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "STBY RUD",
+        "OFF",
+        "ON"
+      ],
+      "confidence": "owner-visual-feedback-fit-provisional",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "9.10.1",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          296,
+          91,
+          165,
+          265
+        ],
+        "hinge": "top",
+        "panel": "OH07",
+        "color": "black"
+      }
+    },
+    {
+      "id": "spoiler-a",
+      "label": "SPOILER A",
+      "panel": "OH07",
+      "rectPx": [
+        126,
+        646,
+        165,
+        275
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "OFF",
+        "ON"
+      ],
+      "confidence": "owner-visual-feedback-fit-provisional",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "9.10.2",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          126,
+          646,
+          165,
+          275
+        ],
+        "hinge": "top",
+        "panel": "OH07",
+        "color": "black"
+      }
+    },
+    {
+      "id": "spoiler-b",
+      "label": "SPOILER B",
+      "panel": "OH07",
+      "rectPx": [
+        295,
+        646,
+        165,
+        275
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "OFF",
+        "ON"
+      ],
+      "confidence": "owner-visual-feedback-fit-provisional",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "9.10.2",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          295,
+          646,
+          165,
+          275
+        ],
+        "hinge": "top",
+        "panel": "OH07",
+        "color": "black"
+      }
+    },
+    {
+      "id": "alternate-flaps-master",
+      "label": "ALTERNATE FLAPS MASTER",
+      "panel": "OH07",
+      "rectPx": [
+        517,
+        408,
+        135,
+        277
+      ],
+      "hinge": "bottom",
+      "hingeConfidence": "owner-confirmed-bottom-20261028",
+      "color": "red",
+      "states": [
+        "OFF",
+        "ARM"
+      ],
+      "confidence": "photo-preview-estimated",
+      "closedInitially": true,
+      "initialState": "OFF",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "OFF",
+        "fcomFolio": "9.10.2",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          517,
+          408,
+          135,
+          277
+        ],
+        "hinge": "bottom",
+        "panel": "OH07",
+        "color": "red"
+      }
+    },
+    {
+      "id": "battery-master",
+      "label": "BATTERY MASTER",
+      "panel": "OH10",
+      "rectPx": [
+        184,
+        1140,
+        152,
+        230
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "OFF",
+        "ON"
+      ],
+      "confidence": "owner-screenshot-nudge-provisional-visual-qa",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "6.10.5",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "photoFit": {
+        "mode": "hardware-fill",
+        "widthScale": 1.02,
+        "heightScale": 0.9,
+        "offsetX": 0,
+        "offsetY": -0.05
+      }
+    },
+    {
+      "id": "generator-disconnect-1",
+      "label": "GEN DRIVE DISCONNECT 1",
+      "panel": "OH11",
+      "rectPx": [
+        154,
+        334,
+        200,
+        418
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "red",
+      "states": [
+        "NORMAL",
+        "DISCONNECT"
+      ],
+      "confidence": "prior-native-aperture-calibrated",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "6.10.6",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          154,
+          334,
+          200,
+          418
+        ],
+        "hinge": "top",
+        "panel": "OH11",
+        "color": "red"
+      },
+      "irreversible": {
+        "detent": "DISCONNECT",
+        "effect": "generator-disconnect-1-drive-disconnected",
+        "fcomFolio": "6.10.6"
+      }
+    },
+    {
+      "id": "generator-disconnect-2",
+      "label": "GEN DRIVE DISCONNECT 2",
+      "panel": "OH11",
+      "rectPx": [
+        847,
+        334,
+        200,
+        418
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "red",
+      "states": [
+        "NORMAL",
+        "DISCONNECT"
+      ],
+      "confidence": "prior-native-aperture-calibrated",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "6.10.6",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          847,
+          334,
+          200,
+          418
+        ],
+        "hinge": "top",
+        "panel": "OH11",
+        "color": "red"
+      },
+      "irreversible": {
+        "detent": "DISCONNECT",
+        "effect": "generator-disconnect-2-drive-disconnected",
+        "fcomFolio": "6.10.6"
+      }
+    },
+    {
+      "id": "standby-power",
+      "label": "STANDBY POWER",
+      "panel": "OH11",
+      "rectPx": [
+        391,
+        232,
+        421,
+        184
+      ],
+      "hinge": "left",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "BAT",
+        "OFF",
+        "AUTO"
+      ],
+      "confidence": "prior-native-aperture-calibrated",
+      "closedInitially": true,
+      "initialState": "AUTO",
+      "axis": "horizontal",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "AUTO",
+        "fcomFolio": "6.10.7",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "emergency-exit-lights",
+      "label": "EMER EXIT LIGHTS",
+      "panel": "OH14",
+      "rectPx": [
+        450,
+        152,
+        300,
+        710
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "OFF",
+        "ARMED",
+        "ON"
+      ],
+      "confidence": "owner-screenshot-nudge-provisional-visual-qa",
+      "closedInitially": true,
+      "initialState": "ARMED",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ARMED",
+        "fcomFolio": "1.40.5",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "photoFit": {
+        "mode": "hardware-fill",
+        "widthScale": 1,
+        "heightScale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "id": "bus-transfer",
+      "label": "BUS TRANSFER",
+      "panel": "OH12",
+      "rectPx": [
+        325,
+        460,
+        368,
+        148
+      ],
+      "hinge": "left",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "OFF",
+        "AUTO"
+      ],
+      "confidence": "prior-native-aperture-estimated",
+      "closedInitially": true,
+      "initialState": "AUTO",
+      "axis": "horizontal",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "AUTO",
+        "fcomFolio": "6.10.9",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "geometryLock": {
+        "approved": true,
+        "approvedOn": "2026-10-28",
+        "rectPx": [
+          325,
+          460,
+          368,
+          148
+        ],
+        "hinge": "left",
+        "panel": "OH12",
+        "color": "black"
+      }
+    },
+    {
+      "id": "passenger-oxygen",
+      "label": "PASS OXYGEN",
+      "panel": "UPPER",
+      "rectPx": [
+        1247,
+        547,
+        82,
+        146
+      ],
+      "hinge": "bottom",
+      "hingeConfidence": "owner-confirmed-bottom-20261028",
+      "color": "black",
+      "states": [
+        "NORMAL",
+        "ON"
+      ],
+      "confidence": "owner-screenshot-nudge-provisional-visual-qa",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "1.30.21",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      },
+      "irreversible": {
+        "detent": "ON",
+        "effect": "passenger-oxygen-masks-deployed",
+        "fcomFolio": "1.30.21"
+      },
+      "photoFit": {
+        "mode": "hardware-fill",
+        "widthScale": 1,
+        "heightScale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "id": "flight-recorder-test",
+      "label": "FLIGHT RECORDER TEST",
+      "panel": "UPPER",
+      "rectPx": [
+        1351,
+        428,
+        141,
+        54
+      ],
+      "hinge": "left",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "TEST",
+        "NORMAL"
+      ],
+      "confidence": "owner-visual-feedback-fit-provisional",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "horizontal",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "10.10.20",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "antiskid",
+      "label": "ANTI-SKID",
+      "panel": "FO_INNER_BACKGROUND",
+      "rectPx": [
+        55,
+        560,
+        102,
+        168
+      ],
+      "hinge": "bottom",
+      "hingeConfidence": "owner-confirmed-bottom-20261028",
+      "color": "black",
+      "states": [
+        "OFF",
+        "ON"
+      ],
+      "confidence": "user-screenshot-20261027-antiskid-highlight-estimate",
+      "closedInitially": true,
+      "initialState": "ON",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "ON",
+        "fcomFolio": "14.10.5",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "gpws-flap-inhibit",
+      "label": "GPWS FLAP INHIBIT",
+      "panel": "FO_INNER_BACKGROUND",
+      "rectPx": [
+        679,
+        1431,
+        61,
+        121
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "INHIBIT",
+        "NORMAL"
+      ],
+      "confidence": "source-original-existing-cavity-preview-estimate",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "15.10.10",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "gpws-gear-inhibit",
+      "label": "GPWS GEAR INHIBIT",
+      "panel": "FO_INNER_BACKGROUND",
+      "rectPx": [
+        742,
+        1431,
+        75,
+        121
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "INHIBIT",
+        "NORMAL"
+      ],
+      "confidence": "source-original-existing-cavity-preview-estimate",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "15.10.10",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "gpws-terrain-inhibit",
+      "label": "GPWS TERRAIN INHIBIT",
+      "panel": "FO_INNER_BACKGROUND",
+      "rectPx": [
+        602,
+        1431,
+        75,
+        121
+      ],
+      "hinge": "top",
+      "hingeConfidence": "audit-owner-count-mapped",
+      "color": "black",
+      "states": [
+        "INHIBIT",
+        "NORMAL"
+      ],
+      "confidence": "source-derived-cavity-position-native-verified",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "15.10.10",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    },
+    {
+      "id": "stab-trim",
+      "label": "STAB TRIM",
+      "panel": "PEDESTAL_RADIO",
+      "rectPx": [
+        798,
+        1153,
+        89,
+        155
+      ],
+      "hinge": "top",
+      "hingeConfidence": "UNCONFIRMED_STAB_TRIM_TEMP_TOP",
+      "color": "black",
+      "states": [
+        "OVERRIDE",
+        "NORMAL"
+      ],
+      "confidence": "pedestal-blank-photo-estimated",
+      "closedInitially": true,
+      "initialState": "NORMAL",
+      "axis": "vertical",
+      "closePolicy": {
+        "onClose": "force",
+        "target": "NORMAL",
+        "fcomFolio": "9.10.6",
+        "fcom": "Sepehran Airlines 737CL FCOM"
+      }
+    }
+  ],
+  "source": "panel-mosaic-lab/cockpit/guard-location-audit.json",
+  "originalPanelPhotosModified": false,
+  "warnings": [
+    "ANTISKID bounding rectangle estimated from screenshot, not source pixel-certified",
+    "STAB TRIM hinge assumed TOP until owner provides orientation",
+    "PASS OXYGEN black is a current count-based provisional color choice",
+    "Fit nudges and enlarged photo sprites require post-deployment visual pixel review; original artwork unchanged",
+    "Three owner-specified photo bodies fitted to physical apertures; no hardware source image changed, pending visual acceptance"
+  ]
+}

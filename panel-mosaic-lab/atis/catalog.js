@@ -1,0 +1,1 @@
+window.UnifiedAtisRunwayCatalog=Object.freeze({"OIMM":{"icao":"OIMM","runways":{"13L":134,"13R":134,"31L":314,"31R":314}},"OIII":{"icao":"OIII","runways":{"11L":109,"11R":109,"29L":289,"29R":289}},"OISS":{"icao":"OISS","runways":{"11L":114,"11R":114,"29L":294,"29R":294}},"OIFM":{"icao":"OIFM","runways":{"07L":77.93,"25R":257.96,"07R":77.93,"25L":257.96}}});

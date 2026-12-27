@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>B737 Classic · ISN Pack 01 · Electrical Consumers</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div><small>INTEGRATED SYSTEMS NETWORK · PACK 01</small><h1>Electrical <span>→</span> Fuel / Hydraulic / Warning</h1><p>Training network with source provenance, UNKNOWN states and event tracing</p></div>
+    <div class="head-actions"><a href="../panel-mosaic-lab/cockpit/">↩ Return to Unified</a><button id="reset">Reset</button></div>
+  </header>
+  <div class="notice"><b>Validation Boundary:</b> Exact pump-to-bus connections remain undocumented. Source-Gated mode does not invent circuit dependencies. Surrogate mode exists only for training-chain tests; all surrogate outputs are labeled.</div>
+  <main>
+    <section class="card power">
+      <h2>1. Power Sources and Failures</h2>
+      <div class="actions"><button id="mode" class="mode" aria-pressed="false">Enable Training Surrogate Mapping</button><b id="modeBadge">SOURCE-GATED</b></div>
+      <p class="help">Supply remains UNKNOWN until each pump's circuit source is verified.</p>
+      <div class="buttons"><label><input id="busTransfer" type="checkbox" checked> BUS TRANSFER AUTO</label><label><input id="gen1Fault" type="checkbox"> GEN 1 FAILED</label><label><input id="gen2Fault" type="checkbox"> GEN 2 FAILED</label></div>
+      <h3>Bus States</h3><div id="buses" class="bus-grid"></div>
+      <p id="powerQa" class="help"></p>
+    </section>
+    <section class="card consumers">
+      <h2>2. Fuel and Hydraulic Electric Pumps</h2>
+      <div class="scroll-table"><table><thead><tr><th>Consumer</th><th>Switch</th><th>Training Fault</th><th>Observed Supply</th><th>Operation</th><th>LOW PRESSURE</th><th>Connection Source</th></tr></thead><tbody id="pumps"></tbody></table></div>
+      <p class="help">Observed supply is an independent instructor input, not proof of a bus connection. LOW PRESSURE is a discrete training state; hydraulic pressure is not calculated.</p>
+    </section>
+    <section class="card warnings">
+      <h2>3. Warning System</h2>
+      <div class="warning-controls"><label><input id="fire1" type="checkbox"> Engine 1 Fire · Warning Input Test</label><label><input id="highCabin" type="checkbox"> Cabin Altitude = 12,000 ft</label><button id="cutoutCabin">CAB ALT HORN CUTOUT</button><button id="ackFire">FIRE BELL CUTOUT</button></div>
+      <div id="warningSummary" class="warning-grid"></div><p id="warningNote" class="help"></p>
+    </section>
+    <section class="card trace">
+      <h2>4. Event Trace · Input → Output</h2>
+      <div id="eventTrace" class="events" aria-live="polite"></div>
+    </section>
+  </main>
+  <footer>FCOM references: Electrical 6.20.1–9 · Fuel 12.10.2–3 · Hydraulic 13.10.1 · Warning 15.20. Training only; not for flight operations.</footer>
+  <script src="../engine/systems/electrical-v7.js" defer></script>
+  <script src="../engine/systems/electrical-loads-v8.js" defer></script>
+  <script src="../engine/trainer/core.js" defer></script>
+  <script src="../audio/warning-engine.js" defer></script>
+  <script src="../engine/integration/isn-electrical-pack-v1.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

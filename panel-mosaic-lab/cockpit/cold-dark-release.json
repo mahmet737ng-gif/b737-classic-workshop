@@ -1,0 +1,42 @@
+{
+  "version": "CDK-20261215-02",
+  "installed": [
+    {
+      "source": "engine/systems/cpcs-v5.js",
+      "owners": 2
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/cdu-bus-failure-gate-v1.js",
+      "owners": 1
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/instrument-lab/gauges.js",
+      "owners": 1
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/instrument-lab/unified.js",
+      "owners": 1
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/hydraulic-brake-gauge-main-v1.js",
+      "owners": 1
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/eis-cold-dark-glass-v1.js",
+      "owners": 1
+    },
+    {
+      "source": "panel-mosaic-lab/cockpit/engine-indication-live-v2.js",
+      "owners": 1
+    }
+  ],
+  "files": [
+    "engine/config/desktop-bundle-0934f674ee3ca2e3.js",
+    "engine/instruments/desktop-bundle-3c2a43159f0a9d87.js",
+    "engine/interaction/desktop-bundle-3e4f206ef74d4731.js",
+    "panel-mosaic-lab/cockpit/desktop-bundle-02bd2b77b2f6ae57.js",
+    "panel-mosaic-lab/cockpit/desktop-bundle-a87d427570c9ef04.js",
+    "panel-mosaic-lab/cockpit/desktop-bundle-ade8c2cc4c5b8b45.js",
+    "panel-mosaic-lab/cockpit/desktop-bundle-df37b59c14eedab3.js"
+  ]
+}

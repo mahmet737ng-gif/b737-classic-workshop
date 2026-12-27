@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B737 — Gauge Scale Survey · Stage 2–4</title>
+<style>
+:root{font:14px/1.5 system-ui,Tahoma,sans-serif;color:#eaf1f6;background:#091523;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}header{padding:12px 20px;background:#10283a;border-bottom:1px solid #28485a;display:flex;gap:20px;align-items:center;justify-content:space-between}
+h1{font-size:17px;margin:0}header small{color:#acd0e0}main{display:grid;grid-template-columns:360px minmax(0,1fr);height:calc(100vh - 76px)}
+aside{overflow:auto;padding:16px;display:grid;gap:11px;align-content:start;background:#0c2030;border-left:1px solid #2d4757}
+label{display:grid;gap:5px}input,select,button,textarea{font:inherit;max-width:100%;border-radius:6px;padding:8px;background:#163447;color:#e9f1fa;border:1px solid #456579}
+button{cursor:pointer}button:hover{background:#24516c}button:disabled{opacity:.45;cursor:not-allowed}input[type=checkbox]{width:20px;height:20px}
+fieldset{display:grid;gap:8px;border:1px solid #3c5a6d;border-radius:8px;margin:0;padding:10px}legend{font-weight:700}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.row>*{flex:1;min-width:0}.row .fixed{flex:0}
+#work{overflow:auto;position:relative;background:#071019;direction:ltr}#holder{position:relative;margin:15px;cursor:crosshair;box-shadow:0 0 0 1px #6b899a}
+#sourceImage{display:block;width:100%;height:100%;user-select:none;pointer-events:none}
+#marksOverlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#note{font-size:12px;background:#172c3b;padding:8px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+#marks{white-space:pre-wrap;direction:ltr;text-align:left;font:12px/1.6 ui-monospace,monospace;max-height:180px;overflow:auto}
+#status{font:12px ui-monospace,monospace;white-space:pre-wrap;direction:ltr;text-align:left}
+small{color:#b3c7d3} .warn{color:#ffd388} .ok{color:#9fefc6}
+@media(max-width:900px){main{display:flex;flex-direction:column-reverse;height:auto}aside{max-height:none}#work{height:60vh}}
+</style>
+<script src="../../../engine/instruments/gauge-scale-engine-v2.js" defer></script>
+<script src="./lab.js" defer></script>
+</head><body>
+<header><div><h1>Gauge Scale Survey — Stages 2, 3 and 4</h1><small>Source images unchanged · Measurements on source pixels · Calibration pending review</small></div><div dir="ltr" id="count">Loading…</div></header>
+<main>
+<aside>
+<label>Gauge / Face <select id="face"></select></label>
+<label>Independent Scale <select id="scale"></select></label>
+<div id="note"></div>
+<fieldset><legend>Coordinate Registration</legend>
+<div class="row"><label><input type="radio" name="action" value="pivot" checked> Needle Pivot</label><label><input type="radio" name="action" value="mark"> Scale Tick</label></div>
+<label>Tick Value <input id="value" type="number" step="any" inputmode="decimal" placeholder="eg 28"></label>
+<label>Printed Label <input id="labelText" placeholder="eg 20, 30, UP"></label>
+<label class="row"><input id="major" type="checkbox" checked> Major Tick</label>
+<div class="row"><button id="deleteLast">Delete Last Tick</button><button id="clearScale">Clear This Scale</button></div>
+</fieldset>
+<fieldset><legend>Numeric Motion Test</legend>
+<label>Increasing-Value Direction <select id="direction"><option value="clockwise">Clockwise</option><option value="counterclockwise">Counterclockwise</option></select></label>
+<label>Unit <input id="unit" placeholder="psi / V / °C / kt"></label>
+<label>Indicator Type <select id="kind"><option value="rotary">Rotary</option><option value="linear">Linear</option></select></label>
+<label>Engine Input (Test Only) <input id="reading" type="number" step="any"></label>
+<div class="row"><button id="preview">Display Value</button><button id="qa">Tick-by-Tick Test</button></div>
+<div id="status"></div>
+</fieldset>
+<fieldset><legend>Measurement Output</legend>
+<div class="row"><button id="export">Download Measurement JSON</button><button id="importButton">Import JSON</button></div>
+<input id="import" type="file" accept="application/json,.json" hidden>
+<small>Output remains a draft. Source-photo measurements alone do not constitute engineering approval. JSON is not imported into Technical Database before review and version registration.</small>
+</fieldset>
+<div id="marks"></div>
+</aside>
+<section id="work"><div id="holder"><img id="sourceImage" alt="Unmodified aircraft panel"><svg id="marksOverlay"></svg></div></section>
+</main></body></html>

@@ -1,0 +1,24 @@
+/* Independent overlay in the unmodified F/O glass: x39–125, y386–427
+   in the approved native 1286 × 1223 photograph. */
+#fo-owner-panel-v1 .unified-tat-v2 {
+ position:absolute;left:3.03266%;top:31.56173%;width:6.68740%;height:3.35241%;
+ display:flex;align-items:center;justify-content:center;box-sizing:border-box;
+ color:#5ce990;white-space:nowrap;overflow:hidden;
+ pointer-events:none;z-index:60;
+}
+/* NON-EIS TAT square LED cells are positioned inside the same native photo glass.
+   Fixed cell pitch fits ±100.0 without shrinking individual digits. The
+   accessible plain value is never painted as a separate text display. */
+#fo-owner-panel-v1 #unifiedTatFlightDisplay.unified-tat-v2{
+ display:flex;align-items:center;justify-content:center;line-height:0;
+ overflow:hidden;pointer-events:none;background:transparent;text-shadow:none;
+}
+#fo-owner-panel-v1 #unifiedTatFlightDisplay .tat-square-led-grid{
+ display:block;width:96%;height:94%;overflow:hidden;pointer-events:none;
+ flex:0 0 auto;filter:drop-shadow(0 0 .24px currentColor);
+}
+#fo-owner-panel-v1 #unifiedTatFlightDisplay .tat-square-led-spoken{
+ position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+ clip-path:inset(50%);white-space:nowrap;border:0;
+}
+#unifiedTatFlightDisplay[hidden],.reference-mode #unifiedTatFlightDisplay {display:none!important}

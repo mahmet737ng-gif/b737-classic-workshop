@@ -1,0 +1,104 @@
+/* The actual Unified station, FO glass, and native pedestal EFIS stay mounted. */
+.fo-cdu-training-shell{display:none}
+html[data-unified-cdu-lab="fo"],html[data-unified-cdu-lab="fo"] body{height:100%;height:100dvh;margin:0;overflow:hidden!important;background:#101b24}
+html[data-unified-cdu-lab="fo"] #unifiedWelcome{opacity:0!important;pointer-events:none!important}
+html[data-unified-cdu-lab="fo"]:not([data-fo-lab-preview="ready"]) main{opacity:0!important;pointer-events:none!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] :is(body > header:not(.fo-cdu-training),#unifiedWelcome,main > aside,.workbench > .toolbar,#cdu-first-officer > .cdu-seat-label,[data-uefis-seat="FO"] > .uefis-banner){
+ display:none!important
+}
+html[data-unified-cdu-lab="fo"] body{display:flex!important;flex-direction:column}
+html[data-unified-cdu-lab="fo"] .fo-cdu-training-shell{
+ display:block;position:relative;z-index:30;flex:none;box-sizing:border-box;overflow:visible
+}
+html[data-unified-cdu-lab="fo"] .fo-cdu-training{
+ display:block;position:relative;box-sizing:border-box;padding:5px 10px;
+ border-bottom:1px solid #3b505e;background:#172832;color:#e3eff4;font:13px/1.2 system-ui,sans-serif;
+ max-height:46vh;max-height:46dvh;overflow-y:auto;overscroll-behavior:contain;
+ transform:translate3d(0,0,0);opacity:1;transition:transform 220ms cubic-bezier(.22,.8,.25,1),opacity 180ms ease-out
+}
+html[data-unified-cdu-lab="fo"][data-fo-lab-toolbar="closed"] .fo-cdu-training-shell{height:26px}
+html[data-unified-cdu-lab="fo"][data-fo-lab-toolbar="closed"] .fo-cdu-training{
+ transform:translate3d(0,-100%,0);opacity:0;pointer-events:none
+}
+.fo-cdu-controls-toggle{
+ position:absolute;z-index:3;top:2px;left:50%;right:auto;transform:translateX(-50%);display:grid;place-items:center;
+ width:32px;height:24px;padding:0!important;margin:0!important;color:#dfeff6;
+ background:#203943;border:1px solid #587482;border-radius:4px;cursor:pointer;touch-action:manipulation
+}
+.fo-cdu-controls-toggle span{
+ width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+ transform:translateY(2px) rotate(225deg);transition:transform 180ms ease-out
+}
+.fo-cdu-controls-toggle[aria-expanded="false"] span{transform:translateY(-2px) rotate(45deg)}
+.fo-cdu-training h1{font-size:clamp(14px,1.9vw,17px);line-height:1.15;min-height:22px;max-inline-size:calc(50% - 24px);overflow-wrap:anywhere;display:flex;align-items:center;margin:0 0 3px;color:inherit;letter-spacing:0}
+.fo-cdu-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:3px 8px}
+.fo-cdu-group{display:flex;flex-wrap:wrap;align-items:end;gap:3px;min-width:0;max-width:100%}
+.fo-cdu-training label{display:grid;gap:1px;color:#c3d6e0;font:inherit;font-size:11px;min-width:0;flex:0 0 auto}
+.fo-cdu-training :is(button,select){min-height:31px;padding:3px 6px;margin:0;color:#e6f4f9;background:#213741;border:1px solid #587482;border-radius:4px;font:inherit;touch-action:manipulation}
+/* Let native selects retain their intrinsic longest option width. Explicit
+   minima also reserve padding, borders and the platform's dropdown arrow.
+   ICAO needs four wide uppercase glyphs, not a narrow width measured in zero glyphs. */
+.fo-cdu-training select{appearance:auto;box-sizing:border-box;inline-size:auto;max-inline-size:100%}
+.fo-cdu-training #cduLabAirport{min-inline-size:max(8em,88px)}
+.fo-cdu-training #cduLabRunway{min-inline-size:max(10.5em,116px)}
+.fo-cdu-training #cduLabPosition{min-inline-size:max(9.5em,105px)}
+.fo-cdu-training #cduLabTarget{min-inline-size:max(11em,121px)}
+.fo-cdu-training button[aria-pressed="true"],.fo-cdu-training #cduLabPlay:not(:disabled){background:#2b5766;border-color:#76c2d7}
+.fo-cdu-training :is(button,select):disabled{opacity:.5;cursor:default}
+.fo-cdu-training :is(button,select):focus-visible,.fo-cdu-controls-toggle:focus-visible{outline:2px solid #8ce0ed;outline-offset:2px}
+.fo-cdu-training output{display:block;color:#a8c0cc;font-size:11px;min-height:1.2em;margin-top:3px}
+@media (prefers-reduced-motion:reduce){.fo-cdu-training,.fo-cdu-controls-toggle span{transition:none!important}}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] :is(main,.workbench,#viewport,#sizer,#scene,#region-main,#region-main > .region-native,#region-pedestal,#region-pedestal > .region-native){
+ box-sizing:border-box!important;display:block!important;position:static!important;
+ transform:none!important;zoom:1!important;inset:auto!important;margin:0!important;
+ padding:0!important;border:0!important;width:100%!important;height:100%!important;
+ min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
+ background:transparent!important;clip-path:none!important;contain:none!important;
+}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] main{flex:1 1 0%!important;min-height:0!important;height:auto!important;overflow:hidden!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #viewport{overflow:hidden!important;overflow:clip!important;touch-action:none!important;overscroll-behavior:none!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #viewport #scene{
+ position:relative!important;transform:translate3d(var(--fo-lab-pan-x,0px),var(--fo-lab-pan-y,0px),0) scale(var(--fo-lab-zoom,1))!important;
+ transform-origin:top left!important;overflow:hidden!important;will-change:transform
+}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] :is(#region-main,#region-main > .region-native,#region-pedestal,#region-pedestal > .region-native){display:contents!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #cdu-first-officer{
+ top:var(--fo-lab-cdu-y,14px)!important;left:var(--fo-lab-cdu-x,45vw)!important;margin:0!important;
+ transform:scale(var(--fo-lab-scale,1))!important;transform-origin:top left!important
+}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #cduLabGlass{
+ position:absolute!important;transform:none!important;top:var(--fo-lab-glass-y,14px)!important;width:var(--fo-lab-glass-width,30vw)!important;
+ left:var(--fo-lab-glass-x,14px)!important;
+ box-sizing:border-box;height:auto!important;aspect-ratio:4/5;overflow:hidden;background:#050707;border:1px solid #42535d;border-radius:4px
+}
+#cduLabGlass svg{display:block;width:100%;height:100%}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #region-pedestal [data-uefis-seat="FO"]{
+ top:var(--fo-lab-panel-y,14px)!important;left:var(--fo-lab-panel-x,75vw)!important;
+ width:var(--fo-lab-panel-width,24vw)!important;transform:none!important
+}
+html[data-unified-cdu-lab="fo"] body > header{display:none!important}
+@media (max-width:540px){
+ .fo-cdu-training{padding:5px 6px!important}
+ .fo-cdu-training :is(button,select){min-height:30px;padding-inline:5px}
+}
+/* Give the centered toggle its own top strip if the title would overlap. */
+@media (max-width:640px){.fo-cdu-training{padding-top:29px!important}.fo-cdu-training h1{max-inline-size:100%}}
+
+
+/* Pre-load: the CDU and EFIS controls stay dark and inert. The existing
+   EHSI renderer alone presents invalid IRS navigation rather than a black mask. */
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] main{opacity:1!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-power="off"] [data-uefis-seat="FO"] .uefis-on{visibility:hidden!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-power="off"] [data-uefis-seat="FO"] .uefis-tfc:after{display:none!important}
+html[data-unified-cdu-lab="fo"][data-fo-lab-power="off"] [data-uefis-seat="FO"] .uefis-dh-window{color:transparent!important;text-shadow:none!important}
+
+/* Before LOAD, let offscreen native owners finish mounting with their geometry
+   intact. After Welcome enters, restore the original focused-lab display rule. */
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"]:not([data-unified-welcome="entered"]) :is(#scene > :not(#region-main,#region-pedestal,#cduLabGlass),#region-main > :not(.region-native),#region-pedestal > :not(.region-native),#region-main > .region-native > :not(#cdu-first-officer),#region-pedestal > .region-native > :not([data-uefis-seat="FO"])){
+ opacity:0!important;pointer-events:none!important
+}
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"][data-unified-welcome="entered"] :is(#scene > :not(#region-main,#region-pedestal,#cduLabGlass),#region-main > :not(.region-native),#region-pedestal > :not(.region-native),#region-main > .region-native > :not(#cdu-first-officer),#region-pedestal > .region-native > :not([data-uefis-seat="FO"])){
+ display:none!important
+}
+
+html[data-unified-cdu-lab="fo"][data-fo-lab-preview="ready"] #loading{display:none!important}

@@ -622,9 +622,9 @@ try{
  }
  let cameraLayerTimer=0;
  let overflowBeforePreview=null;
- // Promoting a 4400×8100 cockpit on touch-first devices can invalidate
- // the whole surface while Android reallocates tiles. Keep the preview 2D
- // there, without changing its anchor or scroll geometry.
+ // The 4400×8100 cockpit must not receive an unconditional touch compositor
+ // hint: large surfaces can flash black on Android. A bounded pinch may use
+ // the SVG-layout-stable projective matrix; larger surfaces keep the 2D path.
  const touchFirstCamera=window.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches===true;
  // Keep the small, frequently painted instrument faces out of the phone's
  // full-panel scrolling tile. The same instrument elements, sizing, stacking
@@ -657,14 +657,27 @@ try{
  // so the preview projects to exactly the same screen point as scale().
  // Translation stays outside that division. Commit ordinary scale and
  // native scroll on release.
- const projectedZoom=!touchFirstCamera&&!!window.DOMMatrixReadOnly&&
+ const projectedZoom=!!window.DOMMatrixReadOnly&&
   window.CSS?.supports?.('transform','matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,2)');
+ // Only two-finger pinch on touch may select the projective path, and only
+ // while the physical raster is bounded. Once a gesture exceeds that budget,
+ // keep the 2D fallback for the rest of the gesture: no repeated layer churn.
+ function boundedTouchPinch(start,scale){
+  if(!touchFirstCamera)return true;
+  if(start.projectedTouchRejected||!Number.isFinite(start.distance)||!Number.isFinite(scale))return false;
+  const dpr=window.devicePixelRatio||1;
+  const rasterScale=Math.max(start.zoom,scale)*dpr;
+  const width=assembly.canvas.width*rasterScale,height=assembly.canvas.height*rasterScale;
+  const safe=width<=5120&&height<=5120&&width*height<=12.5e6;
+  if(!safe)start.projectedTouchRejected=true;
+  return safe;
+ }
  function paintTouchCamera(start,scale,pos){
   const dx=start.left-pos.left+pos.offsetX-start.offsetX;
   const dy=start.top-pos.top+pos.offsetY-start.offsetY;
   const shift=touchFirstCamera?'translate('+dx+'px,'+dy+'px)':
     'translate3d('+dx+'px,'+dy+'px,0)';
-  const transform=projectedZoom&&scale!==zoom?
+  const transform=projectedZoom&&scale!==zoom&&boundedTouchPinch(start,scale)?
    shift+' matrix3d('+zoom+',0,0,0,0,'+zoom+',0,0,0,0,1,0,0,0,0,'+(zoom/scale)+')':
    shift+' scale('+scale+')';
   if(start.transform!==transform)scene.style.transform=start.transform=transform;

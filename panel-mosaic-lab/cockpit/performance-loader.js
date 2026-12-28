@@ -11,6 +11,36 @@
   const entries=new Map(),pending=new Set(),inflight=new Map(),readyURLs=new Set(),failedUpgrades=new Set(),seen=new Set();
   const MAX_CONCURRENT_TEXTURES=4,MAX_CONCURRENT_UPGRADES=1;
   let startupScales=null,cockpitZoom=1,zoomPreview=false,touchCameraActive=false;
+  // Touch navigation has priority over quality upgrades across all cockpit frames.
+  const touchFirst=win.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches===true;
+  const TOUCH_UPGRADE_QUIET_MS=1500;
+  let touchUpgradeAfter=0,upgradeWake=0,sharedUpgradeOwner=null;
+  function localUpgradeQuiet(){
+   return Math.max(0,touchUpgradeAfter-Date.now());
+  }
+  function upgradeQuiet(){
+   return Math.max(localUpgradeQuiet(),win.top!==win?(win.top.B737ImageLoader?.upgradeQuiet?.()||0):0);
+  }
+  function deferTouchUpgrades(){
+   if(!touchFirst)return;
+   touchUpgradeAfter=Date.now()+TOUCH_UPGRADE_QUIET_MS;
+   if(upgradeWake)win.clearTimeout(upgradeWake);
+   upgradeWake=win.setTimeout(()=>{upgradeWake=0;schedule(0);},TOUCH_UPGRADE_QUIET_MS);
+  }
+  function acquireSharedUpgrade(token){
+   if(!touchFirst)return true;
+   if(win.top!==win)return win.top.B737ImageLoader?.acquireSharedUpgrade?.(token)??true;
+   if(sharedUpgradeOwner&&sharedUpgradeOwner.owner!==win){
+    try{if(sharedUpgradeOwner.owner.closed||!sharedUpgradeOwner.owner.frameElement?.isConnected)sharedUpgradeOwner=null;}catch{sharedUpgradeOwner=null;}
+   }
+   if(sharedUpgradeOwner||cameraBusy()||upgradeQuiet()>0)return false;
+   sharedUpgradeOwner=token;return true;
+  }
+  function releaseSharedUpgrade(token){
+   if(!touchFirst)return;
+   if(win.top!==win){win.top.B737ImageLoader?.releaseSharedUpgrade?.(token);return;}
+   if(sharedUpgradeOwner===token){sharedUpgradeOwner=null;schedule(0);}
+  }
   let timer=0,idleTimer=0,scrollTimer=0,lastMotionAt=0,activeDecodes=0,activeUpgrades=0,lastVisible=0,lastSharp=0;
   function sourceKey(src){
    const u=new URL(src,doc.baseURI);
@@ -90,13 +120,13 @@
   }
   function complete(url,ok){
    const job=inflight.get(url);if(!job)return;
-   inflight.delete(url);activeDecodes--;if(job.upgrade)activeUpgrades--;
+   inflight.delete(url);activeDecodes--;if(job.upgrade){activeUpgrades--;releaseSharedUpgrade(job.token);}
    if(ok)readyURLs.add(url);
    else if(job.upgrade)failedUpgrades.add(url);
    for(const w of job.waiters){
     w.item.loading=null;
     if(ok){
-     if(!job.upgrade||!cameraBusy())apply(w.img,w.item,url,w.level);
+     if(!job.upgrade||(!cameraBusy()&&upgradeQuiet()===0))apply(w.img,w.item,url,w.level);
     }else fallback(w.img,w.item);
    }
    // Fill freed slots promptly instead of waiting 115 ms per decode wave.
@@ -108,12 +138,14 @@
    return undefined;
   }
   function begin(url,waiters,upgrade){
+   const token={owner:win};
+   if(upgrade&&!acquireSharedUpgrade(token))return false;
    const trace=traceTexture(),start=trace?win.performance.now():0;
    const record=(kind,from,ok)=>trace?.texture(win.frameElement?.id,win.performance.timeOrigin,
     url,waiters[0].level.extent,kind,from,win.performance.now(),ok);
    activeDecodes++;if(upgrade)activeUpgrades++;
    for(const w of waiters)w.item.loading=url;
-   inflight.set(url,{waiters,upgrade});
+   inflight.set(url,{waiters,upgrade,token});
    const next=new win.Image();next.decoding='async';next.fetchPriority=upgrade?'low':'high';
    next.onload=async()=>{
     const decodeStart=trace?win.performance.now():0;
@@ -125,7 +157,7 @@
     complete(url,decoded||!upgrade);
    };
    next.onerror=()=>{record('texture-load',start,false);complete(url,false);};
-   next.src=url;
+   next.src=url;return true;
   }
   function refresh(){
    timer=0;
@@ -135,7 +167,7 @@
     if(win.top!==win)schedule(160); // child may finish after the parent has refreshed
     return;
    }
-   const view=viewport(),moving=zoomPreview||win.top!==win&&win.top.B737ImageLoader?.zoomPreview?.()||Date.now()-lastMotionAt<310,geometryCache=new Map();
+   const view=viewport(),moving=zoomPreview||win.top!==win&&win.top.B737ImageLoader?.zoomPreview?.()||Date.now()-lastMotionAt<310||upgradeQuiet()>0,geometryCache=new Map();
    const projection=frameProjection(),first=[],upgrades=[];
    const frameId=win!==win.top?win.frameElement?.id:'';
    const overhead=frameId==='overheadFrame';
@@ -221,7 +253,7 @@
    }
   }
   function noteMotion(){
-   lastMotionAt=Date.now();schedule();
+   lastMotionAt=Date.now();deferTouchUpgrades();schedule();
    if(idleTimer&&typeof win.clearTimeout==='function')win.clearTimeout(idleTimer);
    idleTimer=win.setTimeout(()=>{idleTimer=0;schedule();},340);
   }
@@ -231,6 +263,7 @@
    if(event.target.id!=='viewport'){noteMotion();return;}
    lastMotionAt=Date.now();
    if(touchCameraActive)return;
+   deferTouchUpgrades();
    if(scrollTimer)win.clearTimeout(scrollTimer);
    // Ignore pending decode-driven scans during native scroll too. The
    // first pass can load newly visible tiles. A second pass after the
@@ -277,6 +310,7 @@
   win.addEventListener('resize',noteMotion);
   win.addEventListener('b737:performance-view',noteMotion);
   win.addEventListener('b737:cockpit-mounted',()=>schedule());
+  win.addEventListener('pagehide',()=>{for(const job of inflight.values())if(job.upgrade)releaseSharedUpgrade(job.token);});
   function fitRatio(region){return (startupScales?.[region]||0)/cockpitZoom;}
   const api={
    fitRatio,
@@ -285,7 +319,10 @@
     timer=0;schedule(0);
    },
    setCockpitZoom(zoom){cockpitZoom=zoom;},
-   setTouchCameraActive(active){const wasActive=touchCameraActive;touchCameraActive=!!active;if(wasActive&&!active)noteMotion();else if(!active)schedule();},
+   setTouchCameraActive(active){const wasActive=touchCameraActive;touchCameraActive=!!active;
+    if(active&&upgradeWake){win.clearTimeout(upgradeWake);upgradeWake=0;}
+    if(wasActive&&!active)noteMotion();else if(!active)schedule();},
+   upgradeQuiet,acquireSharedUpgrade,releaseSharedUpgrade,
    touchCameraActive:()=>touchCameraActive||scrollTimer!==0,
    setZoomPreview(active){zoomPreview=active;},zoomPreview:()=>zoomPreview,
    assign,assignPreview,refresh:schedule,

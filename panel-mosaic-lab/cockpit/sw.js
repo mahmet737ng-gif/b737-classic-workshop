@@ -6,7 +6,7 @@ const LOSSLESS=typeof B737LosslessAssets==='object'?B737LosslessAssets:null;
 let cachePromise;
 const openCache=()=>cachePromise??=caches.open(CACHE).catch(()=>{cachePromise=null;return null;});
 const PREFIX='b737-unified-perf-',CACHE=PREFIX+B737PerformanceAssets.version+'-'+(LOSSLESS?.version||'base')+'-7-pages-fast-cache';
-const STARTUP_HASHES={"/b737-classic-workshop/panel-mosaic-lab/cockpit/assembly.json":"5ca89625b863e9f43ac4bba537e9d949fe967e64064443054216cbc12350509a","/b737-classic-workshop/panel-mosaic-lab/cockpit/boot-trace.js":"e378b6b8d29168c3c91490dd6242773d2f84737d008df242f9a844a41216a31b","/b737-classic-workshop/panel-mosaic-lab/cockpit/performance/boot-lamp-sources.json":"3e45340578798c51b9b6e6c0ac3e6aed536dc0f38dfcbd552565063829dd9947","/b737-classic-workshop/panel-mosaic-lab/cockpit/ecu-boot-01df26c4a6e8899d.js":"e34a22e72c05dcca35e7d891f1299b7381d193ff1140b4af39e2d966090757ce"};
+const STARTUP_HASHES={"/panel-mosaic-lab/cockpit/assembly.json":"5ca89625b863e9f43ac4bba537e9d949fe967e64064443054216cbc12350509a","/panel-mosaic-lab/cockpit/boot-trace.js":"e378b6b8d29168c3c91490dd6242773d2f84737d008df242f9a844a41216a31b","/panel-mosaic-lab/cockpit/performance/boot-lamp-sources.json":"3e45340578798c51b9b6e6c0ac3e6aed536dc0f38dfcbd552565063829dd9947","/panel-mosaic-lab/cockpit/ecu-boot-01df26c4a6e8899d.js":"e34a22e72c05dcca35e7d891f1299b7381d193ff1140b4af39e2d966090757ce"};
 const root=new URL('../../',self.location.href);
 const immutable=new Set(Object.values(B737PerformanceAssets.images).flatMap(a=>a.levels.map(l=>new URL(l.url,root).pathname)));
 for(const path of Object.values(B737PerformanceAssets.patches))immutable.add(new URL(path,root).pathname);

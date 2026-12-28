@@ -30,5 +30,5 @@
     "lowerBarTopY": 3281
   },
   "outstanding": "The aspect ratios of several supplied plate images fundamentally differ from their physical atlas rectangles, so letterboxing gaps remain. Rebuild or generate individual plate artwork with atlas-native aspect ratios before claiming finished seamless overhead.",
-  "website": "https://mahmet737ng-gif.github.io/b737-classic-workshop/panel-mosaic-lab/all-overhead/"
+  "website": "https://workshop.b737cl.ir/panel-mosaic-lab/all-overhead/"
 }

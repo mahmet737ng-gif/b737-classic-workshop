@@ -3,7 +3,7 @@
   "version": "UPD-0011-photo-atlas-order",
   "date": "2026-10-24",
   "sourceReference": "B737_Mosaic_Atlas_OH_v2.jpg, user supplied overhead reference screenshot",
-  "viewer": "https://mahmet737ng-gif.github.io/b737-classic-workshop/panel-mosaic-lab/all-overhead/",
+  "viewer": "https://workshop.b737cl.ir/panel-mosaic-lab/all-overhead/",
   "geometry": "panel-mosaic-lab/all-overhead/atlas-layout.json",
   "pixelCanvas": [
     2220,

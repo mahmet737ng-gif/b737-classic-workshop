@@ -101,7 +101,7 @@
  // EFB frames use this same camera owner. Only a visible, current native
  // iframe with its exact application origin can start a two-finger gesture.
  const EFB_TYPE='B737_EFB_PINCH_V1';
- const EFB_ORIGINS={jepp:'https://mahmet737ng-gif.github.io',pilot:'https://b737-classic-performance.tareghmsr97.chatgpt.site',qrh:'https://mahmet737ng-gif.github.io',settings:'https://mahmet737ng-gif.github.io'};
+ const EFB_ORIGINS={jepp:'https://mahmet737ng-gif.github.io',pilot:'https://b737-classic-performance.tareghmsr97.chatgpt.site',qrh:location.origin,settings:location.origin};
  function efbOrigin(frame){
   if(!frame?.isConnected)return null;
   const holder=frame.closest('.efb-mount');const key=holder?.dataset.efbPage;

@@ -5,6 +5,27 @@
  const JEPP_ORIGIN='https://mahmet737ng-gif.github.io';
  const PILOT='../../protected/pilotyar/';
  const QRH='../calculator/';
+ // The public build may opt in only after the isolated, authenticated EFB
+ // gateway and the same-site GitHub Pages custom host are verified. The raw
+ // github.io link, ordinary private build and unknown hosts keep launch cards.
+ const SECURE_EFB_CONFIG=null;
+ function secureEfbConfiguration(config,origin){
+  return config?.origin==='https://efb.b737cl.ir'&&config.pilotOrigin==='https://efb737.b737cl.ir'&&config.parent==='https://workshop.b737cl.ir'&&origin===config.parent?config:null;
+ }
+ const secureEfb=secureEfbConfiguration(SECURE_EFB_CONFIG,win.location?.origin);
+ const gatewayPaths={jepp:'/jeppiran/',pilot:'/',qrh:'/panel-mosaic-lab/calculator/'};
+ const gatewayOrigin=key=>key==='pilot'?secureEfb?.pilotOrigin:secureEfb?.origin;
+ const secureFrames=new Map();
+ function secureStatus(frame,app,event){
+  return frame.isConnected&&event.origin===gatewayOrigin(app)&&event.source===frame.contentWindow&&
+   event.data?.type==='B737_EFB_GATEWAY_STATUS'&&event.data.version===1&&event.data.app===app&&
+   ['authorized','login-required','denied'].includes(event.data.status)?event.data.status:null;
+ }
+ function recheckSecure(frame){
+  if(secureEfb&&secureFrames.has(frame)&&frame.isConnected)frame.contentWindow?.postMessage({type:'B737_EFB_RECHECK',version:1},gatewayOrigin(secureFrames.get(frame).key));
+ }
+ win.addEventListener('focus',()=>{for(const [f] of secureFrames)if(f.dataset.active==='true')recheckSecure(f);});
+ doc.addEventListener('visibilitychange',()=>{if(doc.visibilityState==='visible')for(const [f] of secureFrames)if(f.dataset.active==='true')recheckSecure(f);});
  const seats=[['CAPT','captain',[.015,.605,.367,.389]],['FO','fo-outer',[.415,.528,.585,.46]]];
  // Measured native 2100-unit MIP geometry: Conventional FO EHSI ends at
  // x1827.88; unshifted FO tablet begins x1784.45. Add only 48 native units
@@ -46,6 +67,7 @@
   observer.observe(doc.documentElement,{attributes:true,attributeFilter:['data-unified-welcome']});
  }
  const tabletRenders=new Set(),positionFrames=new Map();
+ const positionOrigins=new Map();
  let scenarioGeneration=0;
  win.addEventListener('b737:flight-scenario-loaded',()=>{scenarioGeneration++;});
  function positionPayload(state){
@@ -69,12 +91,22 @@
   // credentials or IRS/display fallback samples. A stopped scenario is null.
   const state=win.B737UnifiedFlightScenarioV1?.getState?.(),payload=positionPayload(state);
   const airport=airportPayload(state,scenarioGeneration);
-  for(const [frame] of frames){frame.contentWindow?.postMessage(payload,JEPP_ORIGIN);if(airport)frame.contentWindow?.postMessage(airport,JEPP_ORIGIN);}
+  for(const [frame] of frames){const origin=positionOrigins.get(frame)||JEPP_ORIGIN;frame.contentWindow?.postMessage(payload,origin);if(airport)frame.contentWindow?.postMessage(airport,origin);}
  }
  win.addEventListener('message',e=>{
-  if(e.origin!==JEPP_ORIGIN||e.data?.type!=='JEPPIRAN_SIM_POSITION_READY'||e.data.version!==1)return;
+  if(e.data?.type==='B737_EFB_GATEWAY_STATUS'){
+   for(const [frame,app] of secureFrames){
+    const status=secureStatus(frame,app.key,e);if(!status)continue;
+    app.gatewayStatus=status;frame.dataset.secureEfbVerified=String(status==='authorized');
+    if(status!=='authorized'&&positionFrames.has(frame))positionFrames.set(frame,false);
+    app.ready();break;
+   }
+   return;
+  }
+  if(e.data?.type!=='JEPPIRAN_SIM_POSITION_READY'||e.data.version!==1)return;
   for(const [frame] of positionFrames){
-   if(frame.isConnected&&e.source===frame.contentWindow){positionFrames.set(frame,true);break;}
+   const origin=positionOrigins.get(frame)||JEPP_ORIGIN;
+   if(e.origin===origin&&frame.isConnected&&e.source===frame.contentWindow&&(!secureFrames.has(frame)||frame.dataset.secureEfbVerified==='true')){positionFrames.set(frame,true);break;}
   }
  });
 
@@ -170,6 +202,7 @@
     appTitle.textContent={home:'IR-MCI',jepp:'JeppIran',pilot:'PilotYar 737',qrh:'QRH Calculator',ground:'Ground Services',settings:'Settings',customization:'Customization',failures:'Failures'}[key];
     if(external){
      const app=ensureApp(key);appFrame=app.frame;appFrame.dataset.active='true';appFrame.inert=false;appFrame.setAttribute('aria-hidden','false');
+     recheckSecure(appFrame);
      if(key==='qrh'&&app.loaded)win.B737UnifiedPinchV1?.attachEfbQrh?.(appFrame);
     }else if(key==='ground')buildGround(appContent);
     else if(key==='settings'||key==='failures'||key==='customization')nativeRelease=win.B737EfbNativeSettingsV1?.open?.(key,appContent,seat,()=>choose('home'),bar)||null;
@@ -181,16 +214,27 @@
     frame.title={jepp:'JeppIran chart application',pilot:'PilotYar 737 secure application',qrh:'B737 Classic QRH Calculator'}[key];
     frame.referrerPolicy='no-referrer';frame.setAttribute('allow',"geolocation 'none'");frame.loading='eager';frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');
     if(key==='pilot')frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
-    if(key==='jepp')positionFrames.set(frame,false);
-    let settle;const app={frame,loaded:false,settled:new Promise(resolve=>{settle=resolve;})};appFrames.set(key,app);
-    // A failed/unavailable network service must not pin the background queue.
-    // The window still remains intact; the foreground pilot can navigate it.
-    const timer=win.setTimeout(settle,12000);
+    if(secureEfb)frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    if(key==='jepp'){positionFrames.set(frame,false);if(secureEfb)positionOrigins.set(frame,secureEfb.origin);}
+    let settle;const app={key,frame,loaded:false,gatewayStatus:null,settled:new Promise(resolve=>{settle=resolve;})};appFrames.set(key,app);
+    const fallback={jepp:JEPP,pilot:PILOT,qrh:QRH}[key];
+    const timer=win.setTimeout(()=>{
+     // Never silently interpret an unverified iframe document as an
+     // authenticated app. A blocked/unavailable service falls back once.
+     if(secureFrames.has(frame)&&!app.gatewayStatus){
+      secureFrames.delete(frame);frame.dataset.secureEfbVerified='false';
+      if(positionFrames.has(frame)){positionFrames.set(frame,false);positionOrigins.delete(frame);}
+      frame.src=fallback;
+     }
+     settle();
+    },12000);
+    app.ready=()=>{win.clearTimeout(timer);settle();};
+    if(secureEfb)secureFrames.set(frame,app);
     frame.addEventListener('load',()=>{
-     app.loaded=true;win.clearTimeout(timer);settle();
+     app.loaded=true;if(!secureFrames.has(frame))app.ready();
      if(key==='qrh'&&page==='qrh'&&appFrame===frame)win.B737UnifiedPinchV1?.attachEfbQrh?.(frame);
     });
-    frame.src={jepp:JEPP,pilot:PILOT,qrh:QRH}[key];appLayer.append(frame);
+    frame.src=secureEfb?gatewayOrigin(key)+gatewayPaths[key]+'?unifiedEfb=1':fallback;appLayer.append(frame);
     return app;
    }
    function buildGround(host){

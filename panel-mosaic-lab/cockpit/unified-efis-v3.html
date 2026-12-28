@@ -12,7 +12,7 @@ body > header.unified-minimal-header .header-settings > #navDataHeader {
   'use strict';
   // Keep the existing authenticated entry for the public cockpit URL.
   if(location.hostname!=='mahmet737ng-gif.github.io')return;
-  if(!/^\/b737-classic-simulator\/panel-mosaic-lab\/cockpit\/(?:index\.html)?$/.test(location.pathname))return;
+  if(!/^\/panel-mosaic-lab\/cockpit\/(?:index\.html)?$/.test(location.pathname))return;
   const source=new URLSearchParams(location.search), options=new URLSearchParams();
   for(const key of ['bootTrace','welcomeTest'])if(source.get(key)==='1')options.set(key,'1');
   location.replace('https://ata24-review-gateway-production.up.railway.app/panel-mosaic-lab/unified/'+(options.size?'?'+options:''));

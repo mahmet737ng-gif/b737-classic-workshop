@@ -3,7 +3,7 @@
   "version": "UPD-0003",
   "date": "2026-10-24",
   "status": "PENDING_BINARY_UPLOAD",
-  "viewUrl": "https://mahmet737ng-gif.github.io/b737-classic-workshop/panel-mosaic-lab/electrical-stack/",
+  "viewUrl": "https://workshop.b737cl.ir/panel-mosaic-lab/electrical-stack/",
   "sourceOfTruth": "panel-mosaic-lab/immutable-manifest.json",
   "notes": "Do not mark as published/locked until two exact PNG bytes exist at specified GitHub paths. Online staging viewer verifies SHA-256 and displays images only when available. Previous assets untouched.",
   "physicalPlacement": [

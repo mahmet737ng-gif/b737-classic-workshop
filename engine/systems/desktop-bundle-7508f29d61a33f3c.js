@@ -607,7 +607,7 @@ try{
   let toggles={};
   try{toggles=frame?.contentWindow?.B737OverheadToggles?.getState?.()||{};}catch{}
   const windowHeat=root.B737WindowHeatUnifiedV1?.getOutput?.()||null;
-  return {electrical:cockpit.getState().state.electrical,
+  return {electrical:cockpit.getLiveElectrical?.()??cockpit.getState().state.electrical,
    toggles,windowHeat,battery:cockpit.getLiveBattery?.()||root.B737InstalledBattery?.snapshot?.()||null,
    onGround:cockpit.getElectricalState?.()?.config?.onGround!==false};
  }

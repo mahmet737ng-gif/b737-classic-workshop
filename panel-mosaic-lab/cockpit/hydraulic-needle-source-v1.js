@@ -146,10 +146,12 @@
   return bus===true&&(primary===true||secondary===true);
  }
  function observations(win){
-  const doc=win.document,owner=win.B737ISNCockpitV1,pack=owner?.getState?.();
+  const doc=win.document,owner=win.B737ISNCockpitV1;
+  const liveElectrical=owner?.getLiveElectrical?.(),livePumps=owner?.getLivePumps?.();
+  const pack=liveElectrical&&livePumps?null:owner?.getState?.();
   const live=owner?.getECUState?.(),lab=win.B737HydraulicLabV1;
   const feedEngine=win.B737ClassicBusConsumersV1;
-  const dist=pack?.state?.electrical;
+  const dist=liveElectrical??pack?.state?.electrical;
   const buses=dist&&feedEngine?.defineBuses?.(dist);
   const electrical=Object.fromEntries(Object.entries(POWER).map(([id,[bus,voltage,cb]])=>{
    const upstream=tri(buses?feedEngine.getBus(buses,bus,voltage).sourceStatus:dist?.bus?.[bus]);
@@ -186,8 +188,8 @@
   return {registration,simulationElapsedSec:flight?.elapsedSec,gearMoving,gearRetractedFraction,parkingApplied,lgtuPowerAvailable,forceFightMonitorClosed:tri(win.B737UnifiedCB?.available?.('flight.forceFightMonitor')),rudderLoadLimiterClosed:tri(win.B737UnifiedCB?.available?.('flight.rudderLoadLimiter')),standbyRudderControl:available('flight.standbyRudderControl','battery'),rudderRadioAltitudeFt:radioHeight,rudderRadioAltitudeInvalid:invalidRA,rudderN1Difference:n1.every(Number.isFinite)?Math.abs(n1[0]-n1[1]):null,switches,electrical,flightControl,alternateArmed,standbyPower,alternateMotor,flapActual,onGround:typeof flight?.airborne==='boolean'?!flight.airborne:undefined,edp:{A:live?.engines?.engine1?.hydraulic?.engineDrivenPressurePsi,
    B:live?.engines?.engine2?.hydraulic?.engineDrivenPressurePsi},
    fire:{A:fire?.ENG1?.pulled,B:fire?.ENG2?.pulled},
-   pumps:{'hyd-elec-2':pack?.state?.pumps?.['hyd.electricPumpA']?.operating,
-    'hyd-elec-1':pack?.state?.pumps?.['hyd.electricPumpB']?.operating},
+   pumps:{'hyd-elec-2':(livePumps??pack?.state?.pumps)?.['hyd.electricPumpA']?.operating,
+    'hyd-elec-1':(livePumps??pack?.state?.pumps)?.['hyd.electricPumpB']?.operating},
    labFaults:lab?.getOutput?.()?.faults||[],brakeApplied:brake?.manualBrakesApplied};
  }
  function mount(win){

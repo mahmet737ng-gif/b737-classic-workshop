@@ -11,7 +11,7 @@ try{
  const radioStatus={},signals={},RADIOS=['VHF-1','VHF-2','VHF-3','HF-1'];
  let panel=null,speakerInhibitOnTransmit=false,groundCallHeld=false,lastCrewCall=null;
  function electrical(){
-  try{return root.B737ISNCockpitV1?.getState?.()?.state?.electrical||null;}catch(_){return null;}
+  try{const p=root.B737ISNCockpitV1;return p?.getLiveElectrical?.()??p?.getState?.()?.state?.electrical??null;}catch(_){return null;}
  }
  // D5 PASS ADDRESS AMPL BAT; MRG CL p187 battery supply.
  function paPower(){

@@ -266,7 +266,7 @@ try{
   const profiler=root.B737InteractionProfilerV1;
   const profileStart=profiler?performance.now():0;
   const p=owner();if(!p?.getElectricalState||!p?.getState)return null;
-  const state=p.getElectricalState(),electrical=p.getState().state.electrical;
+  const state=p.getElectricalState(),electrical=p.getLiveElectrical?.()??p.getState().state.electrical;
   const sourceAPU=p.getECUState?.()?.apu?.generator;
   // Read ONLY the authoritative APU ECU generator terminal values, never the
   // GEN1/GEN2 status or selected BUS. Null preserves legacy model fallback.
@@ -1007,7 +1007,7 @@ try{
   return bus?.generator1===true||bus?.generator2===true||bus?.groundService===true;
  }
  function electrical(){
-  try{return owner()?.getState?.()?.state?.electrical||null;}
+  try{const p=owner();return p?.getLiveElectrical?.()??p?.getState?.()?.state?.electrical??null;}
   catch(error){console.warn('BAT RECHARGE source state unavailable:',error);return null;}
  }
  function update(){

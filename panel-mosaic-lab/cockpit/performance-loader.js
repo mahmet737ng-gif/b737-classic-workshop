@@ -285,7 +285,7 @@
     timer=0;schedule(0);
    },
    setCockpitZoom(zoom){cockpitZoom=zoom;},
-   setTouchCameraActive(active){touchCameraActive=!!active;if(!active)schedule(0);},
+   setTouchCameraActive(active){const wasActive=touchCameraActive;touchCameraActive=!!active;if(wasActive&&!active)noteMotion();else if(!active)schedule();},
    touchCameraActive:()=>touchCameraActive||scrollTimer!==0,
    setZoomPreview(active){zoomPreview=active;},zoomPreview:()=>zoomPreview,
    assign,assignPreview,refresh:schedule,

@@ -514,7 +514,7 @@ try{
     const save=form.querySelector('button[type="submit"]'),cancel=byId('aircraftSettingsCancel'),status=form.querySelector('.customization-status');
     if(save){save.disabled=active;save.textContent=active?'Applying…':'Save and Apply';}
     if(cancel)cancel.disabled=active;
-    for(const field of form.querySelectorAll('input[name=pressurization],input[name=engineInstruments],#ivsiEquipment,#wxrEquipment,.customization-choice-button'))field.disabled=active;
+    for(const field of form.querySelectorAll('input[name=pressurization],input[name=engineInstruments],#ivsiEquipment,#wxrEquipment,#glareshieldMcpModel,.customization-choice-button'))field.disabled=active;
     if(status){status.dataset.applying=String(active);if(active)status.textContent='Applying equipment to cockpit…';}
   }
   function equipmentReadiness(changes,equipment,wxr){
@@ -555,6 +555,7 @@ try{
     byId('aircraftSettingsError').hidden = true;
     byId('ivsiEquipment').value=localStorage.getItem('b737.ivsi.equipment')==='traffic'?'traffic':'analog';
     byId('wxrEquipment').value=window.B737WxrEquipmentV1?.get?.()||'CLASSIC';
+    byId('glareshieldMcpModel').value=window.B737GlareshieldLiveV1?.get?.()||'paddle';
     if(settings.dataset.efbHosted==='true'){
       if(!settings.open)settings.show();
     }else settings.showModal();
@@ -568,18 +569,21 @@ try{
     const values = new FormData(form);
     const editableFields = ['pressurization','engineInstruments'];
     const changes = Object.fromEntries(editableFields.map(field => [field, values.get(field)]));
-    const equipment=byId('ivsiEquipment').value,wxr=byId('wxrEquipment').value,hosted=settings.dataset.efbHosted==='true',serial=++equipmentSaveSerial;
+    const equipment=byId('ivsiEquipment').value,wxr=byId('wxrEquipment').value,mcp=byId('glareshieldMcpModel').value,hosted=settings.dataset.efbHosted==='true',serial=++equipmentSaveSerial;
     const notice=byId('aircraftSettingsError');notice.hidden=true;
     let persisted=false;
     if(hosted)equipmentBusy(true);
     try {
       if(!['analog','traffic'].includes(equipment))throw Error('Invalid IVSI equipment selection');
+      if(!['paddle','push'].includes(mcp)||!window.B737GlareshieldLiveV1)throw Error('Invalid MCP installation');
+      if(mcp==='paddle'&&window.B737McpHardwareV1?.getState?.()?.AP_DISENGAGE_BAR===true)throw Error('Raise the existing A/P disengage bar before selecting Paddle.');
       if(!['CLASSIC','COLLINS_2100'].includes(wxr)||!window.B737WxrEquipmentV1)throw Error('Weather radar not available');
       if(!window.B737WxrEquipmentV1.ready(wxr)){if(!await window.B737WxrEquipmentV1.select(wxr))throw Error('Weather radar selection not applied');}
       if(serial!==equipmentSaveSerial||!settings.open)return;
       store.set(changes);
       localStorage.setItem('b737.ivsi.equipment',equipment);
       window.dispatchEvent(new Event('b737:ivsi-equipment'));
+      if(!window.B737GlareshieldLiveV1.select(mcp)||!window.B737GlareshieldLiveV1.ready(mcp))throw Error('MCP artwork not ready; original controls retained.');
       persisted=true;
       // A persisted profile is not proof the actual selected panel is mounted.
       // Keep the existing Save interaction open until the real equipment

@@ -42,6 +42,7 @@
   {id:'engine',field:'engineInstruments',title:'Engine Instruments',subtitle:'Display technology',icon:'engine',options:[['EIS','EIS','Electronic display'],['CONVENTIONAL','NON-EIS','Analog gauges']]},
   {id:'pressure',field:'pressurization',title:'Pressurization',subtitle:'Cabin controller',icon:'pressure',options:[['CPCS','CPCS','Analog control'],['DCPCS','DCPCS','Digital control']]},
   {id:'vertical',select:'ivsiEquipment',title:'Vertical Speed / TCAS',subtitle:'Flight display equipment',icon:'vertical',options:[['analog','Analog IVSI','Vertical speed'],['traffic','IVSI + TCAS','Traffic display']]},
+  {id:'mcp',select:'glareshieldMcpModel',title:'MCP Autopilot',subtitle:'Engage control type',icon:'mcp',options:[['paddle','Paddle','CMD / CWS / OFF'],['push','Push Button','Illuminated engage buttons']]},
   {id:'wxr',select:'wxrEquipment',title:'Weather Radar',subtitle:'Pedestal control head',icon:'wxr',options:[['CLASSIC','Classic Single-Control WXR','Common mode, gain and tilt'],['COLLINS_2100','Collins WXR-2100','Dual pilot controls']]}
  ];
  const customViews=new WeakMap();
@@ -52,6 +53,7 @@
    engine:['M5 6h22v20H5z','M9 17a7 7 0 1 1 14 0','M16 17l4-5','M9 21h14'],
    pressure:['M6 12h20v8H6z','M10 9v14M22 9v14','M16 4v5m-3-2 3 3 3-3','M16 28v-5m-3 2 3-3 3 3'],
    vertical:['M16 4v24M9 10h7M16 22h7','M21 11l3-5 3 5M24 6v12','M5 19l3 5 3-5M8 24V12'],
+   mcp:['M5 7h22v18H5z','M10 11v9M22 11v9','M8 15h4M20 15h4'],
    wxr:['M4 23a12 12 0 0 1 24 0','M8 23a8 8 0 0 1 16 0','M12 23a4 4 0 0 1 8 0','M16 23l8-12']
   };
   for(const d of marks[kind]||[]){const p=doc.createElementNS(ns,'path');p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.65');p.setAttribute('stroke-linejoin','round');p.setAttribute('stroke-linecap','round');svg.append(p);}

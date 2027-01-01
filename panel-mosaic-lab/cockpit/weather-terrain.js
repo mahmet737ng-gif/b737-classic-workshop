@@ -683,7 +683,7 @@ function prepare(m,seat,s,src){
   mode:radar.mode,tiltDeg:radar.tilt,gainCalibrated:radar.gain===0,stabilizationOff:wx&&!cfg.stab,
   attitudeStabilizationLost:wx&&cfg.stab&&(src.health?.attitudeValid===false||f==='ATT'),calibrationFault:wx&&f==='WEAK',displayCooling:wx&&f==='DSPY',wxrRangeDisagree:wx&&f==='RANGE'};
  m.terrain={sourceQuality:'VALID',positionUncertain:terr&&!valid,inhibited,failed:!selfTest&&(f==='TERR FAIL'||feeds?.gpws===false),alert:impact?(impact.timeToImpactSec<=30?'WARNING':'CAUTION'):null};
- m.wxSeat=seat;m.terrainSystemTest=!!selfTest;m.wxNotice=wx&&unavailable?'WX DATA':wx&&!valid&&radar.mode!=='TEST'?'WX POS':null;
+ m.wxSeat=seat;m.terrainSystemTest=!!selfTest;m.wxNotice=null;
  m.wxAlert=pws?{warning:pws.warning,x:pws.x,y:pws.y}:null;
  if(show||m.weather.terrain){
   m.wxRevision=Math.floor(performance.now()/400);m.wxConfig=[radar.mode,radar.tilt,radar.gain,radar.suppress,radar.spread,cfg.stab,cfg.source].join();
@@ -848,14 +848,11 @@ function terrainElevations(parent,l,evidence,write){
  });
  // A dim stipple alone must never make unknown terrain look cleared.
  // Distinguish partial/no DEM coverage from the actual TERR FAIL alert.
- if(coverage==='PARTIAL'||coverage==='UNAVAILABLE'){
-  const notice=add(g,'g',{'data-terrain-data-notice':coverage,opacity:.85});
-  write(notice,coverage==='PARTIAL'?'TERR DATA PARTIAL':'TERR DATA UNAVAIL',x,extrema?.length?y+2*gap:y,centered?12:15,'#ff99ef','end');
- }
+ // Unavailable terrain uses the existing magenta stipple, not a non-aircraft message.
 }
 function warnings(svg,m,l){
  const msg=(v,color,y)=>add(svg,'text',{x:256,y,fill:color,'text-anchor':'middle','font-size':18,'font-family':'monospace','font-weight':'bold'},v);
- if(m.wxNotice)msg(m.wxNotice,colors[2],340);
+ // Show only the actual predictive windshear warning.
  const a=m.wxAlert;if(!a)return;
  msg('WINDSHEAR',a.warning?colors[3]:colors[2],319);
  if(!['MAP','CTR_MAP','EXP_NAV','EXP_VOR_ILS'].includes(m.mode))return;
@@ -922,7 +919,9 @@ const E=w.WeatherEngine,doc=w.document;
 const style=doc.createElement('style');
 style.textContent=`
 .wx2100{position:relative;isolation:isolate;direction:ltr;aspect-ratio:1800/822;background:#333942 url("./assets/wxr2100.png") center/100% 100% no-repeat;user-select:none;-webkit-user-select:none;box-shadow:0 2px 6px #000b}
-#wxr2100{position:absolute;z-index:12;left:1964.75px;top:5393px;width:470px;height:214.63333px}
+#p8-classic-weather-live #wxr2100{position:absolute;z-index:3;left:2px;top:0;width:346px;height:158px;box-shadow:none}
+#p8-classic-weather-live > [hidden]{display:none!important;pointer-events:none!important}
+#p8-classic-weather-live[data-wxr-equipment="COLLINS_2100"]{border:0;background:#55585e;box-shadow:none}
 .reference-mode #wxr2100,html[data-unified-cdu-lab="fo"] #wxr2100{display:none}
 .pan-mode #wxr2100,.pan-mode #wxr2100 button{pointer-events:none}
 #wxTerrain .wx2100{margin:12px 0;width:100%}
@@ -932,6 +931,19 @@ style.textContent=`
 .wx2100 .wx-key[aria-pressed=true]::after{content:'';position:absolute;inset:15% 17% 18%;background:#76e3a9;mix-blend-mode:multiply;border-radius:4%}
 .wx2100 .wx-key:active{transform:translateY(3%) scale(.97)}
 .wx2100 button.wx-part.wx-dial,#wxTerrain .wx2100 button.wx-part.wx-dial{border-radius:50%;cursor:ns-resize}
+/* Keep the P8 control inside the gap between the native CAPT/FO EFIS panels. */
+#p8-classic-weather-live{position:absolute;left:420px;top:1294px;width:350px;height:158px;z-index:23;box-sizing:border-box;direction:ltr;pointer-events:none;background:linear-gradient(180deg,#565a62,#5b5f67 57%,#53565e);border:1px solid #22262b;box-shadow:inset 0 0 0 1px #7f8288,0 1px 2px #121519;user-select:none;-webkit-user-select:none}
+#p8-classic-weather-live .p8-wx-face{position:absolute;inset:0 auto auto 0;width:350px;height:158px;box-sizing:border-box;border:1px solid #15191e;background:linear-gradient(145deg,#626870,#505760 56%,#555b64);box-shadow:inset 0 0 0 1px #85878c,0 1px 3px #15181b}
+#p8-classic-weather-live .p8-wx-face:before,#p8-classic-weather-live .p8-wx-face:after{content:'';position:absolute;top:6px;bottom:6px;width:11px;background:radial-gradient(circle at 50% 7px,#74777b 0 2px,#37393b 3px,#8a8b8b 4px,#26292d 5px,transparent 6px),radial-gradient(circle at 50% calc(100% - 7px),#74777b 0 2px,#37393b 3px,#8a8b8b 4px,#26292d 5px,transparent 6px);pointer-events:none}
+#p8-classic-weather-live .p8-wx-face:before{left:3px}#p8-classic-weather-live .p8-wx-face:after{right:3px}
+#p8-classic-weather-live .p8-wx-label{position:absolute;color:#f0ede3;display:grid;place-items:center;white-space:nowrap;font:bold 9px/1 'Arial Narrow',Arial,sans-serif;pointer-events:none;text-shadow:0 1px #30333a}
+#p8-classic-weather-live .p8-wx-hit{all:unset;box-sizing:border-box;position:absolute;display:block;cursor:pointer;touch-action:none;pointer-events:auto;color:inherit;-webkit-tap-highlight-color:transparent}
+#p8-classic-weather-live .p8-wx-hit:focus-visible{outline:2px solid #e6f4ff;outline-offset:1px}
+#p8-classic-weather-live .p8-wx-dial{background-image:url('./assets/wxr2100.png');background-repeat:no-repeat;border-radius:50%;box-shadow:1px 2px 3px #181d21;cursor:ns-resize;z-index:2;transform-origin:center}
+#p8-classic-weather-live .p8-wx-tick{border-top:1px solid #eee9dd;z-index:1}
+#p8-classic-weather-live .p8-wx-face{background:url('./p8-native/assets/p8-wxr-face-fast.webp') center / 100% 100% no-repeat;border:0;box-shadow:none}#p8-classic-weather-live .p8-wx-face:before,#p8-classic-weather-live .p8-wx-face:after{display:none}#p8-classic-weather-live .p8-wx-label{color:transparent;text-shadow:none}#p8-classic-weather-live .p8-wx-tick{border-color:transparent}
+.reference-mode #p8-classic-weather-live,html[data-unified-cdu-lab="fo"] #p8-classic-weather-live{display:none}
+.pan-mode #p8-classic-weather-live .p8-wx-hit{pointer-events:none}
 `;
 doc.head.append(style);
 const views=[],release=new Set();
@@ -1024,7 +1036,97 @@ function mount(host){
  key('BOTH','AUTO',630,412);key('BOTH','TEST',1142,412);
  const paint=()=>paints.forEach(f=>f());views.push(paint);paint();
 }
-w.addEventListener('b737:wxr-control',()=>views.forEach(f=>f()));
+/* Native P8 single-control facade. No independent weather engine or fault state. */
+let classicHost=null,classicPanel=null,classicPaint=null,dualPanel=null,classicFace=null;
+const equipmentKey='b737.wxr.equipment',equipmentNames=Object.freeze({CLASSIC:'Classic Single-Control WXR',COLLINS_2100:'Collins WXR-2100 Dual-Control'});
+const equipmentAssets={CLASSIC:'./p8-native/assets/p8-wxr-face-fast.webp',COLLINS_2100:'./assets/wxr2100.png'};
+let selectedEquipment='CLASSIC',equipmentSerial=0;
+try{const saved=w.localStorage.getItem(equipmentKey);if(Object.hasOwn(equipmentNames,saved))selectedEquipment=saved;}catch(_){}
+function paintEquipment(){
+ if(!classicPanel||!classicFace||!dualPanel)return false;
+ classicPanel.dataset.wxrEquipment=selectedEquipment;
+ classicPanel.setAttribute('aria-label',equipmentNames[selectedEquipment]);
+ classicFace.hidden=selectedEquipment!=='CLASSIC';
+ dualPanel.hidden=selectedEquipment!=='COLLINS_2100';
+ classicPanel.style.pointerEvents='none';
+ classicPaint?.();return true;
+}
+function loadEquipmentAsset(mode){return new Promise((resolve,reject)=>{
+ const image=new Image();let done=false;const finish=ok=>{if(done)return;done=true;clearTimeout(timer);image.onload=image.onerror=null;ok?resolve():reject(Error('Weather radar panel image could not load'));};
+ const timer=setTimeout(()=>finish(false),12000);image.onload=()=>{if(image.naturalWidth&&image.naturalHeight)finish(true);else finish(false);};image.onerror=()=>finish(false);image.src=equipmentAssets[mode];if(image.complete&&image.naturalWidth)finish(true);
+});}
+async function selectEquipment(mode){
+ if(!Object.hasOwn(equipmentNames,mode))throw Error('Invalid weather radar installation');
+ const serial=++equipmentSerial;
+ await loadEquipmentAsset(mode);
+ if(serial!==equipmentSerial)return false;
+ if(!classicPanel?.isConnected||!classicFace||!dualPanel)throw Error('Weather radar panel not mounted');
+ releaseHeld();
+ w.localStorage.setItem(equipmentKey,mode);
+ selectedEquipment=mode;paintEquipment();
+ w.dispatchEvent(new CustomEvent('b737:wxr-equipment-change',{detail:{mode}}));return true;
+}
+w.B737WxrEquipmentV1=Object.freeze({get:()=>selectedEquipment,select:selectEquipment,ready:mode=>classicPanel?.isConnected&&classicPanel.dataset.wxrEquipment===mode&&classicFace?.hidden===(mode!=='CLASSIC')&&dualPanel?.hidden===(mode!=='COLLINS_2100'),names:equipmentNames});
+function mountClassicP8(host){
+ if(!host||classicPanel?.isConnected&&classicPanel.closest('[data-p8-panel=weather]')||classicHost===host&&classicPanel?.parentNode===host)return false;
+ if(classicPanel?.parentNode)classicPanel.remove();classicHost=host;
+ const panel=doc.createElement('section');classicPanel=panel;panel.id='p8-classic-weather-live';panel.setAttribute('role','group');panel.setAttribute('aria-label','P8 weather radar');
+ const face=doc.createElement('div');classicFace=face;face.className='p8-wx-face';panel.append(face);host.append(panel);
+ function put(tag,cls,x,y,w,h,txt){const n=doc.createElement(tag);n.className=cls;
+  Object.assign(n.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});if(txt!==undefined)n.textContent=txt;face.append(n);return n;}
+ function label(t,x,y,w,h){return put('span','p8-wx-label',x,y,w,h,t);}
+ function button(t,x,y,w,h,fn,kind='mark'){const b=put('button','p8-wx-hit p8-wx-'+kind,x,y,w,h);b.type='button';b.title=t;b.setAttribute('aria-label',t);if(fn)b.onclick=fn;return b;}
+ function dial(t,x,y,size,sourceSize){const b=button(t,x-size/2,y-size/2,size,size,null,'dial');b.setAttribute('role','slider');
+  // Use the current Unified WXR-2100 photographer's existing single knob crop.
+  Object.assign(b.style,{backgroundImage:"url('./p8-native/assets/p8-wxr-face-fast.webp')",backgroundSize:'350px 158px',backgroundPosition:(-(x-size/2))+'px '+(-(y-size/2))+'px',boxShadow:'none'});return b;}
+ const seats=['CAPT','FO'];
+ const current=()=>E.position('CAPT');
+ const common=(key,value)=>{for(const seat of seats){if(E.position(seat)[key]!==value)E.command(seat,key,value);}};
+ const modes=['TEST','WX','WX+T','MAP'],modeLabels=['TEST','WX','WX/TURB','MAP'];
+ const modeIndex=()=>E.cfg.test?0:Math.max(1,modes.indexOf(current().mode));
+ function modeSet(i){i=Math.max(0,Math.min(3,Math.round(i)));if(i===0){if(!E.cfg.test)E.command('CAPT','test',true);}else{if(E.cfg.test)E.command('CAPT','test',false);common('mode',modes[i]);}}
+ const gainValues=E.gainDb, gainIndex=()=>{const i=gainValues.indexOf(current().gain);return i<0?6:i;};
+ function gainSet(i){const v=gainValues[Math.max(0,Math.min(gainValues.length-1,Math.round(i)))];common('gain',v);}
+ const tiltIndex=()=>Math.round(current().tilt*2);
+ const tiltSet=i=>common('tilt',Math.max(-30,Math.min(30,Math.round(i)))/2);
+ const tiltAngle=v=>Math.sign(v)*(Math.abs(v)<=5?Math.abs(v)*12:Math.abs(v)<=10?60+(Math.abs(v)-5)*9:105+(Math.abs(v)-10)*6);
+ function interactive(b,get,set,min,max,pixels,reset){
+  let drag=null;const releaseDrag=()=>{drag=null;release.delete(releaseDrag);};
+  b.onpointerdown=e=>{if(e.button!==0||drag!==null)return;e.preventDefault();e.stopPropagation();b.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:get(),moved:false};release.add(releaseDrag);};
+  b.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=drag.y-e.clientY;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;set(drag.start+(Math.abs(dx)>Math.abs(dy)?dx:dy)/pixels);};
+  b.onpointerup=e=>{if(!drag||drag.id!==e.pointerId)return;if(!drag.moved){const r=b.getBoundingClientRect();set(drag.start+(e.clientX<r.left+r.width/2?-1:1));}releaseDrag();};
+  b.onpointercancel=b.onlostpointercapture=releaseDrag;b.onblur=releaseDrag;
+  b.onkeydown=e=>{const val={ArrowUp:get()+1,ArrowRight:get()+1,ArrowLeft:get()-1,ArrowDown:get()-1,Home:min,End:max,' ':reset,Enter:reset}[e.key];if(Number.isFinite(val)){e.preventDefault();e.stopPropagation();set(val);}};
+  b.addEventListener('wheel',e=>{if(e.ctrlKey||!e.deltaY)return;e.preventDefault();e.stopPropagation();set(get()-Math.sign(e.deltaY));},{passive:false});
+ }
+ label('WX RADAR',221,4,84,12);label('GAIN',44,45,38,12);label('TILT',230,29,36,13);
+ // The four printed mode labels are independent direct-touch detents.
+ const modePositions=[[124,26,29,16],[145,12,28,16],[182,11,52,16],[204,26,26,16]];
+ for(const [i,rect] of modePositions.entries()){label(modeLabels[i],...rect);button('Radar mode '+modeLabels[i],...rect,()=>modeSet(i));}
+ const modeDial=dial('Weather radar mode',174,58,56,240);interactive(modeDial,modeIndex,modeSet,0,3,14,1);
+ const gainDial=dial('Weather radar gain',77,99,36,146);interactive(gainDial,gainIndex,gainSet,0,gainValues.length-1,12,6);
+ label('MIN',19,130,25,12);label('AUTO',54,133,30,12);label('MAX',96,130,25,12);
+ for(const [i,txt,x,y,w,h] of [[0,'MIN',19,130,25,12],[6,'AUTO',54,133,30,12],[9,'MAX',96,130,25,12]])button('Radar gain '+txt,x,y,w,h,()=>gainSet(i));
+ // All ten native gain detents, including the calibrated (AUTO) detent.
+ for(let i=0;i<gainValues.length;i++){const a=(-140+i*280/(gainValues.length-1))*Math.PI/180;const x=77+31*Math.sin(a)-3,y=99-31*Math.cos(a)-3;const b=button('Gain '+gainValues[i]+' dB',x,y,6,6,()=>gainSet(i),'tick');b.style.transform='rotate('+a+'rad)';}
+ const tiltDial=dial('Weather radar tilt',273,100,57,240);interactive(tiltDial,tiltIndex,tiltSet,-30,30,4,0);
+ const tiltLabels=[[245,52,'5',5],[275,48,'10',10],[297,59,'15',15],[219,74,'UP','UP'],[220,91,'0',0],[218,109,'DN','DN'],[245,137,'5',-5],[276,137,'10',-10],[298,126,'15',-15]];
+ for(const [x,y,t,v] of tiltLabels){label(t,x,y,18,14);button('Radar tilt '+v,x,y,18,14,()=>tiltSet(v==='UP'?tiltIndex()+2:v==='DN'?tiltIndex()-2:v*2));}
+ for(let v=-15;v<=15;v++){const a=tiltAngle(v)*Math.PI/180,x=273-39*Math.cos(a)-1.2,y=100-39*Math.sin(a)-1.2;const b=put('span','p8-wx-tick',x,y,2.4,2.4);b.setAttribute('aria-hidden','true');b.style.pointerEvents='none';b.style.transform='rotate('+tiltAngle(v)+'deg)';}
+ classicPaint=()=>{
+  const state=current(),i=modeIndex(),g=gainIndex(),t=state.tilt;
+  modeDial.style.transform='rotate('+[0,33,83,111][i]+'deg)';
+  gainDial.style.transform='rotate('+((g-6)*280/(gainValues.length-1))+'deg)';
+  tiltDial.style.transform='rotate('+tiltAngle(t)+'deg)';
+  for(const [b,min,max,val,read] of [[modeDial,0,3,i,modeLabels[i]],[gainDial,-14,16,state.gain,state.gain===0?'AUTO / CAL':state.gain+' dB'],[tiltDial,-15,15,t,t.toFixed(1)+'°']]){
+   b.setAttribute('aria-valuemin',min);b.setAttribute('aria-valuemax',max);b.setAttribute('aria-valuenow',val);b.setAttribute('aria-valuetext',read);b.title=b.getAttribute('aria-label')+' · '+read;
+  }
+ };
+ dualPanel=doc.createElement('div');dualPanel.id='wxr2100';dualPanel.hidden=true;panel.append(dualPanel);mount(dualPanel);
+ paintEquipment();return true;
+}
+
+w.addEventListener('b737:wxr-control',()=>{views.forEach(f=>f());classicPaint?.();});
 w.mountCollinsWxr=mount;
 function install(){
  const scene=doc.getElementById('scene');
@@ -1032,10 +1134,11 @@ function install(){
  // Scene coordinates put the face between the two clipped regions. Wait
  // until the cockpit has finished replacing its initial loading content.
  function place(){
-  if(!scene.querySelector('#region-pedestal')||scene.querySelector('#wxr2100'))return;
-  const face=doc.createElement('div');face.id='wxr2100';mount(face);scene.append(face);
+  const pedestal=scene.querySelector('#region-pedestal');if(!pedestal)return;
+  // Both control heads share the existing physical P8 slot and receiver.
+  mountClassicP8(pedestal.querySelector('.region-native'));
  }
- new MutationObserver(place).observe(scene,{childList:true});place();
+ new MutationObserver(place).observe(scene,{childList:true});w.addEventListener('b737:cockpit-mounted',place);place();
 }
 if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',install);else install();
 })(window);
@@ -1281,3 +1384,4 @@ function init(){const scene=d.getElementById('scene');if(scene){mut=new w.Mutati
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 w.setInterval(()=>{if(!test)schedule();else if(testSince!==null){sync();w.dispatchEvent(new CustomEvent('b737:efis-source-change'));}},250);
 })(window);
+

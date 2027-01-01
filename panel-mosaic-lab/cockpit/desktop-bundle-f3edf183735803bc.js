@@ -440,7 +440,18 @@ try{
    // An entry in the registry means power telemetry is connected, NOT that
    // an unimplemented aircraft component has been magically simulated.
    const names=Object.keys(snapshot.devices);
-   if(names.length!==322)throw Error('ATA24 expected 322 MRG logical devices, found '+names.length);
+   const coverage=snapshot.coverage;
+   // The canonical consumer owner now exposes 12 qualified supplemental rows:
+   // TR1/2/3, CPCS valve indication and eight independent P8 trainer circuits.
+   // Require the reference baseline plus its explicit row coverage, rather
+   // than rejecting valid additional devices or dropping their subscriptions.
+   const extra=Number(coverage?.supplementalRows??0);
+   const expectedIds=['ATA24-TR1','ATA24-TR2','ATA24-TR3','ATA21-CPCS-VALVE-IND',
+     'SIM-P8.ADF.RX','SIM-P8.ADF.CTRL','SIM-P8.ADF.LOOP','SIM-P8.ADF.SENSE',
+     'SIM-P8.CARGO.SCU.A','SIM-P8.CARGO.SCU.B','SIM-P8.CARGO.CCU.A','SIM-P8.CARGO.CCU.B'];
+   const validSupplement=extra===0||extra===expectedIds.length&&expectedIds.every(id=>Object.hasOwn(snapshot.consumers||{},id));
+   if(!validSupplement||names.length!==322+extra||coverage&&coverage.logicalDevices!==names.length)
+    throw Error('ATA24 unexpected consumer coverage: '+names.length+' / '+(322+extra));
    for(const name of names){
     const group=groupFor(name);
     if(group)ownerRouted++;

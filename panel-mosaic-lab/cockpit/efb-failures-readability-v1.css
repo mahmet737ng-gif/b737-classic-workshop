@@ -98,3 +98,14 @@
 /* Never reveal hidden native actions, inactive subjects or search results,
    even where older layout rules carry their own display !important. */
 .efb-mount[data-efb-page="failures"] #failuresHeaderPopover [hidden][hidden][hidden]{display:none!important}
+
+/* A fault card already communicates state through its red outline, tint and
+ * aria-pressed. Hide redundant fault words visually, without hiding voltage,
+ * breaker-position information, unavailable states, or error feedback. */
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle[data-bus][data-failed] > .failures-bus-state[data-indicator="true"],
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle[data-native-failure]:not([data-native-failure^="cb:"])[data-failed="true"] > .failures-bus-state{
+ position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;border:0!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle[data-bus][data-failed]{
+ min-height:58px!important;position:relative;
+}

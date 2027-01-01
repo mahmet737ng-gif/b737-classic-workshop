@@ -129,6 +129,30 @@
   if(maintenance){maintenance.open=false;maintenance.dataset.section='advanced';const summary=maintenance.querySelector('summary');if(summary)summary.textContent='Advanced · FMC maintenance (training)';}
   customViews.set(dialog,view);view.begin();
  }
+ function mountFailureReadability(host,bar){
+  if(!bar)return ()=>{};
+  const screen=host.closest('.efb-inplace-screen');if(!screen)return ()=>{};
+  const get=(k,def)=>{try{return localStorage.getItem(k)||def;}catch{return def;}};
+  let theme=get('b737.efb.failures.theme','day'),size=get('b737.efb.failures.text','standard');
+  if(!['day','night'].includes(theme))theme='day';if(!['standard','large'].includes(size))size='standard';
+  const themeButton=create('button','failure-theme-button','',null),sizeButton=create('button','failure-size-button','',null);
+  const clock=bar.querySelector('.efb-clock');bar.insertBefore(themeButton,clock);bar.insertBefore(sizeButton,clock);
+  // Stop the legacy popover outside-pointer handler without changing
+  // native failure buttons or the protected Clear Failure command.
+  const stop=e=>e.stopPropagation();
+  for(const button of [themeButton,sizeButton]){button.type='button';button.addEventListener('pointerdown',stop);}
+  function apply(){
+   screen.dataset.failureTheme=theme;screen.dataset.failureText=size;
+   themeButton.textContent=theme==='day'?'Day':'Night';themeButton.setAttribute('aria-label',theme==='day'?'Switch to night theme':'Switch to day theme');themeButton.setAttribute('aria-pressed',String(theme==='night'));themeButton.title=themeButton.getAttribute('aria-label');
+   sizeButton.textContent=size==='large'?'Aa+':'Aa';sizeButton.setAttribute('aria-pressed',String(size==='large'));sizeButton.setAttribute('aria-label',size==='large'?'Use standard text size':'Use larger text size');sizeButton.title=sizeButton.getAttribute('aria-label');
+   try{localStorage.setItem('b737.efb.failures.theme',theme);localStorage.setItem('b737.efb.failures.text',size);}catch{}
+  }
+  themeButton.onclick=e=>{e.stopPropagation();theme=theme==='day'?'night':'day';apply();};
+  sizeButton.onclick=e=>{e.stopPropagation();size=size==='standard'?'large':'standard';apply();};
+  apply();
+  return ()=>{themeButton.remove();sizeButton.remove();delete screen.dataset.failureTheme;delete screen.dataset.failureText;};
+ }
+
  function close(kind,lease){
   if(slots.get(kind)!==lease)return;slots.delete(kind);
   if(kind==='settings'){
@@ -140,6 +164,7 @@
    delete lease.dialog.dataset.efbHosted;doc.body.append(lease.dialog);
   }else{
    lease.observer.disconnect();
+   lease.readabilityCleanup?.();
    if(lease.clearButton){const {node,parent,next,label,guard,keepOpen}=lease.clearButton;node.removeEventListener('click',guard,true);node.removeEventListener('pointerdown',keepOpen);node.textContent=label;node.classList.remove('efb-native-clear-failure');if(next?.parentNode===parent)parent.insertBefore(node,next);else parent.append(node);}
    lease.dialog.dispatchEvent(new win.Event('b737:efb-failures-exit'));delete lease.dialog.dataset.efbHosted;win.B737UnifiedFailuresHeaderV1?.close?.();doc.body.append(lease.dialog);
   }
@@ -172,6 +197,7 @@
    };dialog.addEventListener('click',lease.aeroClick,true);
   }else{
    win.B737UnifiedFailuresHeaderV1?.open?.();
+   lease.readabilityCleanup=mountFailureReadability(host,bar);
    // Its legacy popover outside-tap handler can close it; while mounted
    // on a tablet, keep the same native owner open until the user leaves the app.
    function moveNativeClear(){

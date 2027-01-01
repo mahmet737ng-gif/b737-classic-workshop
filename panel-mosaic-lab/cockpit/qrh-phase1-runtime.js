@@ -296,15 +296,53 @@ function clear(w){
  if(w.Event)w.dispatchEvent?.(new w.Event('b737:efb-failures-cleared'));
  return errors;
 }
+/* Presentation helpers for the Failures app only. Every native ID, original
+ * searchable label, controller, readback and write callback is retained. */
+const FAILURE_ACRONYMS=new Set('A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AC DC APU ADF AFDS AGL AMM ANTISKID ASP ATA ATC AUTO BKR BITE B737 CB CDU CONT CPCS DCPCS DME EADI ECU EDP EFIS EGT EHSI ELEC ENG EPR EVC FCC FD FLT FMC FO FOD FWD GAR GPS GPWS HDG HF HUD HYD IAS ICAO ILS INBD INOP IRS ISA ISDU ITT IVSI LE LOC MA MCP MRG N1 N2 NAV NG OH ON OFF OAT OBS OEI OPS PAX PMC PRS PTU QRH RA RDMI REF RNP RTO SAT SEL SG SPD STBY TAT TCAS TE TFC TR VOR VS VSI WXR ZFW'.split(' '));
+function failuresReadableLabel(raw){
+ let s=String(raw??'').trim().replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ')
+  .replace(/\b(ENGINE|ENG|BLEED|PACK|PUMP|GEN|BUS|TR)(\d+)\b/gi,'$1 $2')
+  .replace(/\b([LR])VALVE\b/gi,'$1 valve').replace(/\b([LR])PUMP\b/gi,'$1 pump');
+ // Preserve acronyms, aircraft registrations, numerical codes and side
+ // designations; only ordinary all-uppercase prose is changed.
+ let first=true;
+ return s.replace(/[A-Za-z]+\d*|\d+/g,word=>{
+  const upper=word.toUpperCase();let out;
+  if(FAILURE_ACRONYMS.has(upper)||/^[A-Z]+\d+$/.test(word)||/^[0-9]+$/.test(word))out=upper;
+  else if(word===upper||word===word.toLowerCase())out=first?word[0].toUpperCase()+word.slice(1).toLowerCase():word.toLowerCase();
+  else out=first?word[0].toUpperCase()+word.slice(1):word;
+  first=false;return out;
+ });
+}
+function failureAirGroups(rows){
+ const categories=[
+  {name:'Bleed air and isolation',test:r=>/bleed|isolation/i.test(r.id+' '+r.label)},
+  {name:'Packs and recirculation',test:r=>/pack|recirc|ram air|turbofan/i.test(r.id+' '+r.label)},
+  {name:'Cabin temperature and ducts',test:r=>!/wing.?body/i.test(r.id+' '+r.label)&&/duct|zone|temp control|tempControl/i.test(r.id+' '+r.label)},
+  {name:'Wing-body overheat and detection',test:r=>/wing.?body/i.test(r.id+' '+r.label)},
+  {name:'Cabin pressurization',test:r=>/^pressure:|outflow|pressuriz|cabin pressure/i.test(r.id+' '+r.label)},
+  {name:'Other air systems',test:()=>true}
+ ].map(g=>({...g,rows:[]}));
+ for(const row of rows){
+  const group=/^pressure:/i.test(row.id)?categories[4]:categories.find(g=>g.test(row));
+  group.rows.push(row);
+ }
+ return categories.filter(g=>g.rows.length);
+}
+
 function mount(w,host,topic){
  const d=w.document;const el=(tag,parent,label)=>{const n=d.createElement(tag);if(label)n.textContent=label;parent?.append(n);return n;};
  host.replaceChildren();
  const rows=catalog(w).filter(r=>r.topic===topic);
+ const labelFor=failuresReadableLabel,duplicateLabels=new Map();
+ for(const row of rows){const name=labelFor(row.label);duplicateLabels.set(name,(duplicateLabels.get(name)||0)+1);}
  if(!rows.length)return false;
  const feedback=el('p',host);feedback.className='failures-feedback';feedback.setAttribute('role','status');
- const search=el('input',host);search.type='search';search.placeholder='Search component or circuit breaker';search.setAttribute('aria-label','Search component or circuit breaker');
+ const searchBar=el('div',host);searchBar.className='failure-search-bar';
+ const search=el('input',searchBar);search.type='search';search.placeholder='Search faults or circuit breakers';search.setAttribute('aria-label','Search component or circuit breaker');
+ const results=el('span',searchBar,rows.length+' items');results.className='failure-search-count';results.setAttribute('aria-live','polite');
  const controls=el('div',host);controls.className='efb-fault-network'+(topic===13?' hydraulic-failure-effects':'');
- const items=[];
+ const items=[],visualGroups=[];
  if(topic===9&&w.B737SixPackLiveV1?.getRedundancyState?.()){
   for(const sys of ['SPEED_TRIM','MACH_TRIM','AUTO_SLAT']){
    const box=el('div',controls);box.className='failures-bus-grid';
@@ -332,29 +370,49 @@ function mount(w,host,topic){
  for(const [kind,name] of [['system','COMPONENTS / CONTROLLERS'],['cb','CIRCUIT BREAKERS'],['electrical','CB · ELECTRICAL BRANCH ONLY'],['untraced','CIRCUIT BREAKERS · UNTRACED CONSUMERS']]){
   const sub=rows.filter(r=>kind==='system'?!r.cb:kind==='untraced'?r.untraced:kind==='electrical'?r.electricalOnly:r.cb&&!r.untraced&&!r.electricalOnly);
   if(!sub.length)continue;
-  const details=el('details',controls);details.open=kind==='system';el('summary',details,name+' ('+sub.length+')');
-  const grid=el('div',details);grid.className='failures-bus-grid'+(topic===13&&kind==='system'?' hydraulic-compact-grid':'');
-  for(const row of sub){
+  const details=el('details',controls);details.open=kind==='system';el('summary',details,labelFor(name)+' ('+sub.length+')');
+  // Visual organization only. In Air Systems, put related pneumatic, pack,
+  // temperature, detection and pressurization items next to each other.
+  const airGroups=topic===2&&kind==='system'?failureAirGroups(sub):[{name:'',rows:sub}];
+  for(const visualGroup of airGroups){
+   const wrap=visualGroup.name?el('section',details):details;
+   if(visualGroup.name){wrap.className='failure-readable-group';el('h4',wrap,visualGroup.name);}
+   const group={wrap,rows:[],details};visualGroups.push(group);
+   const grid=el('div',wrap);grid.className='failures-bus-grid'+(topic===13&&kind==='system'?' hydraulic-compact-grid':'');
+  for(const row of visualGroup.rows){
    if(topic===13&&row.leakSeverity){
     const card=el('div',grid);card.className='hydraulic-leak-card';card.dataset.nativeFailure=row.id;
-    el('strong',card,row.label);const choices=el('div',card);choices.className='hydraulic-leak-choices';
+    el('strong',card,labelFor(row.label));const choices=el('div',card);choices.className='hydraulic-leak-choices';
     const buttons=['SLOW','FAST'].map(severity=>{const b=el('button',choices,severity);b.type='button';b.className='failures-bus-toggle';b.dataset.leakSeverity=severity;
      b.setAttribute('aria-label',row.label+' '+severity);b.onclick=()=>{try{const on=!(row.read()===true&&row.leakSeverity()===severity);change(w,row,on,on?severity:undefined);feedback.textContent='';feedback.dataset.error='false';}catch(e){feedback.textContent=String(e.message);feedback.dataset.error='true';}paint();};return b;});
     function paint(){let on=null,rate=null;try{on=row.read();rate=row.leakSeverity();}catch{}card.dataset.failed=String(on===true);
      for(const b of buttons){const chosen=on===true&&b.dataset.leakSeverity===rate;b.disabled=typeof on!=='boolean'||!allowed(w);b.dataset.failed=String(chosen);b.setAttribute('aria-pressed',String(chosen));}}
-    items.push({row,btn:card,paint,details});paint();continue;
+    const item={row,btn:card,paint,details,group};items.push(item);group.rows.push(item);paint();continue;
    }
    const btn=el('button',grid);btn.type='button';btn.className='failures-bus-toggle';btn.dataset.nativeFailure=row.id;
-   el('strong',btn,row.label);btn.title=[row.owner,...(row.consumers||[]).map(pretty)].filter(Boolean).join(' · ');
+   const displayLabel=labelFor(row.label);
+   el('strong',btn,displayLabel);btn.title=[row.label,row.owner,...(row.consumers||[]).map(pretty)].filter(Boolean).join(' · ');
+   if(duplicateLabels.get(displayLabel)>1){
+    const detail=el('small',btn,row.id.startsWith('cb:')?'CB '+row.id.slice(3):labelFor(row.id.replace(/:/g,' · ')));
+    detail.className='failure-disambiguator';
+   }
    const state=el('span',btn);state.className='failures-bus-state';
    function paint(){let on=null;try{on=row.read();}catch{}btn.disabled=on===null||!allowed(w);
     btn.dataset.failed=String(on===true);btn.setAttribute('aria-pressed',String(on===true));
-    state.textContent=on===null?'NOT AVAILABLE':row.cb?(on?'CB OPEN':'CB CLOSED'):(on?'FAILED':'');}
+    state.textContent=on===null?'Not available':row.cb?(on?'CB open':'CB closed'):(on?'Failed':'');}
    btn.onclick=()=>{try{change(w,row,!row.read());feedback.textContent=row.untraced?'CONSUMER NOT TRACED':row.electricalOnly?'ELECTRICAL BRANCH ONLY':'';feedback.dataset.error='false';}catch(e){feedback.textContent=String(e.message);feedback.dataset.error='true';}paint();};
-   items.push({row,btn,paint,details});paint();
+   const item={row,btn,paint,details,group};items.push(item);group.rows.push(item);paint();
+  }
   }
  }
- search.oninput=()=>{const q=search.value.toUpperCase().trim();for(const x of items){x.btn.hidden=!!q&&!(x.row.label+' '+x.row.owner+' '+(x.row.consumers||[]).join(' ')).toUpperCase().includes(q);if(q&&!x.btn.hidden)x.details.open=true;}};
+ search.oninput=()=>{
+  const q=search.value.toUpperCase().trim();let visible=0;
+  for(const x of items){const hay=[x.row.label,labelFor(x.row.label),x.row.id,x.row.owner,...(x.row.consumers||[])].join(' ').toUpperCase();
+   x.btn.hidden=!!q&&!hay.includes(q);if(!x.btn.hidden){visible++;if(q)x.details.open=true;}}
+  for(const group of visualGroups)if(group.wrap!==group.details)group.wrap.hidden=!!q&&group.rows.every(x=>x.btn.hidden);
+  for(const details of new Set(visualGroups.map(g=>g.details)))details.hidden=!!q&&items.filter(x=>x.details===details).every(x=>x.btn.hidden);
+  results.textContent=visible+(visible===1?' item':' items');
+ };
  let pending=false;const repaint=()=>{if(!host.isConnected||pending)return;pending=true;w.requestAnimationFrame(()=>{pending=false;if(host.isConnected)for(const x of items)x.paint();});};
  for(const event of ['b737:cb-state-change','b737:indication-failure-changed','b737:wxr-config-change','b737:pressurization-state','b737:efb-failures-cleared','b737:efb-failures-changed','b737:aircon-fcom-status'])w.addEventListener(event,repaint,{signal:host._failureAbort?.signal});
  return true;

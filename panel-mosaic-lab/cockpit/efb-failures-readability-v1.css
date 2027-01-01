@@ -1,0 +1,100 @@
+/* Failures-only visual ergonomics. Sources:
+ * FAA HF-STD-001B §5.3.1.7 (text size, mixed case, spacing).
+ * Buchner et al., Human Factors 2014 PMID 25141597 (positive polarity
+ * particularly beneficial at smaller text sizes); systematic review
+ * PMID 37744537 (visual comfort/polarity); WCAG 2.2 1.4.3,1.4.12,2.5.8.
+ * CSS px values are design choices for the trainer's fixed 768×512 logical
+ * glass, not clinical prescriptions or certification.
+ */
+.efb-mount[data-efb-page="failures"] .efb-inplace-screen{
+ --fr-bg:#e9eef1;--fr-surface:#f8fafb;--fr-ink:#344456;--fr-muted:#526575;--fr-edge:#a8b5bf;
+ --fr-group:#25536a;--fr-subtle:#e1e8ed;--fr-focus:#23608a;--fr-active:#f8e5e3;--fr-active-text:#7d3337;--fr-active-edge:#ad5a60;
+ --fr-font:17px;--fr-line:1.4;--fr-gap:10px;--fr-cols:2;
+ background:var(--fr-bg)!important;color:var(--fr-ink)!important;
+ font:400 var(--fr-font)/var(--fr-line) Arial,system-ui,sans-serif!important;
+ padding:12px 14px!important;
+}
+.efb-mount[data-efb-page="failures"] .efb-inplace-screen[data-failure-theme="night"]{
+ --fr-bg:#1b2630;--fr-surface:#26343e;--fr-ink:#d8e1e7;--fr-muted:#b7c7d2;--fr-edge:#596c7a;
+ --fr-group:#b7cedd;--fr-subtle:#202e38;--fr-focus:#a5d1ef;--fr-active:#4b3035;--fr-active-text:#ffddd8;--fr-active-edge:#d1888c;
+}
+.efb-mount[data-efb-page="failures"] .efb-inplace-screen[data-failure-text="large"]{
+ --fr-font:20px;--fr-line:1.45;--fr-gap:12px;--fr-cols:1;
+}
+.efb-mount[data-efb-page="failures"] .efb-screen-bar{height:38px;gap:9px;margin:0 0 8px;justify-content:flex-start;}
+.efb-mount[data-efb-page="failures"] .efb-screen-bar button{background:var(--fr-surface)!important;color:var(--fr-ink)!important;border:1px solid var(--fr-edge)!important;min-height:35px;min-width:48px;padding:5px 11px!important;border-radius:8px!important;box-shadow:none!important;font:600 15px/1.25 Arial,system-ui,sans-serif!important;white-space:nowrap}
+.efb-mount[data-efb-page="failures"] .efb-home-button{order:0}
+.efb-mount[data-efb-page="failures"] .efb-app-title{order:1;flex:1;font:600 22px/1.2 Arial,system-ui,sans-serif!important;color:var(--fr-ink)!important;text-align:left}
+.efb-mount[data-efb-page="failures"] .failure-theme-button{order:2}
+.efb-mount[data-efb-page="failures"] .failure-size-button{order:3}
+.efb-mount[data-efb-page="failures"] .efb-native-clear-failure{order:4;background:var(--fr-active)!important;color:var(--fr-active-text)!important;border-color:var(--fr-active-edge)!important}
+.efb-mount[data-efb-page="failures"] .efb-clock{order:5;font:500 15px/1 Arial,system-ui,sans-serif!important;color:var(--fr-muted)!important;font-variant-numeric:tabular-nums}
+.efb-mount[data-efb-page="failures"] .efb-gesture-bar::after{background:var(--fr-muted)!important}
+.efb-mount[data-efb-page="failures"] .efb-app-content{background:var(--fr-bg);scrollbar-color:var(--fr-edge) transparent;scrollbar-width:thin;overscroll-behavior:contain;}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover[data-efb-hosted=true]{
+ color:var(--fr-ink)!important;background:var(--fr-bg)!important;border:0!important;border-radius:0!important;
+ font:400 var(--fr-font)/var(--fr-line) Arial,system-ui,sans-serif!important;padding:0 4px 12px!important;box-shadow:none!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(button,select,input,summary,label,strong,small,p,a){font-family:Arial,system-ui,sans-serif!important;text-shadow:none!important;letter-spacing:normal!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(button,select,input:not([type=checkbox],[type=radio]),a.failures-lab-link){
+ background:var(--fr-surface)!important;color:var(--fr-ink)!important;border:1px solid var(--fr-edge)!important;
+ box-shadow:none!important;border-radius:8px!important;white-space:normal!important;text-transform:none!important;
+ font:500 var(--fr-font)/var(--fr-line) Arial,system-ui,sans-serif!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(button,input,select,summary):focus-visible,.efb-mount[data-efb-page="failures"] .efb-screen-bar button:focus-visible{
+ outline:2px solid var(--fr-focus)!important;outline-offset:2px!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.training-topic-grid,.failures-bus-grid,.efb-fault-network .hydraulic-compact-grid,.efb-fault-network .failures-bus-grid,.adv-failure-grid){
+ display:grid!important;grid-template-columns:repeat(var(--fr-cols),minmax(0,1fr))!important;gap:var(--fr-gap)!important;align-items:stretch!important;margin:0!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-grid[hidden],.efb-mount[data-efb-page="failures"] #failuresHeaderPopover [hidden]{display:none!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-grid button{
+ min-height:66px!important;display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:12px!important;padding:10px 14px!important;text-align:left!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-grid button strong{font:600 var(--fr-font)/var(--fr-line) Arial,sans-serif!important;color:var(--fr-ink)!important;overflow-wrap:normal!important;word-break:normal!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-grid button[data-training-topic="17"]{grid-column:1/-1!important;min-height:54px!important;background:var(--fr-subtle)!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-topic-icon{background:var(--fr-subtle)!important;color:var(--fr-group)!important;border:1px solid var(--fr-edge)!important;width:34px!important;height:34px!important;font:600 22px/1 Arial,sans-serif!important;border-radius:8px!important;flex-shrink:0}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-head{
+ position:sticky;top:0;z-index:4;display:flex;gap:12px;align-items:center;min-height:46px;margin:0 0 6px!important;padding:4px 0 8px!important;background:var(--fr-bg)!important;border-bottom:1px solid var(--fr-edge)!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-head strong{font:600 20px/1.3 Arial,sans-serif!important;color:var(--fr-ink)!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .training-topic-head button{font:500 16px/1.25 Arial,sans-serif!important;min-height:36px!important;padding:6px 12px!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-search-bar{position:sticky;top:45px;z-index:3;display:flex;gap:10px;align-items:center;padding:5px 0 9px;background:var(--fr-bg);margin:0 0 6px;border-bottom:1px solid var(--fr-edge)}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-search-bar input[type="search"]{flex:1;min-width:0!important;width:auto!important;min-height:43px!important;margin:0!important;padding:9px 12px!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-search-bar input::placeholder{color:var(--fr-muted);opacity:1}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-search-count{color:var(--fr-muted);font:500 15px/1.35 Arial,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:4px}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.efb-fault-network>details,.failures-electrical,.failures-fuel){background:transparent!important;border:0!important;border-radius:0!important;padding:0!important;margin:10px 0 16px!important;overflow:visible!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.efb-fault-network>details>summary,.failures-section-title){display:flex;gap:8px;justify-content:space-between;align-items:center;cursor:pointer;background:var(--fr-subtle)!important;color:var(--fr-ink)!important;min-height:44px!important;padding:8px 12px!important;border-radius:6px!important;font:600 17px/1.35 Arial,sans-serif!important;text-transform:none!important;margin:0 0 8px!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.efb-fault-network>details>summary,.failures-section-title)::before{content:"›";display:inline-block;font-size:20px;line-height:1;color:var(--fr-group);margin-right:2px}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover details[open]>summary::before{transform:rotate(90deg)}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-readable-group{margin:15px 0 20px}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-readable-group h4,.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-group h3{font:600 16px/1.4 Arial,sans-serif!important;color:var(--fr-group)!important;letter-spacing:normal!important;margin:0 0 9px;padding:0 2px 5px;border-bottom:1px solid var(--fr-edge)}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.efb-fault-network .failures-bus-toggle,.failures-bus-toggle,.hydraulic-leak-card,.adv-failure-label,.failures-fire-row){
+ min-width:0!important;min-height:58px!important;display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:flex-start!important;gap:3px!important;padding:9px 12px!important;text-align:left!important;overflow-wrap:anywhere!important;word-break:normal!important;
+ background:var(--fr-surface)!important;color:var(--fr-ink)!important;border:1px solid var(--fr-edge)!important;font:500 var(--fr-font)/var(--fr-line) Arial,sans-serif!important;border-radius:8px!important;box-shadow:none!important;text-transform:none!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.adv-failure-label,.failures-fire-row){flex-direction:row!important;align-items:center!important;justify-content:flex-start!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle strong{font:500 var(--fr-font)/var(--fr-line) Arial,sans-serif!important;color:inherit!important;text-align:left!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.failures-bus-state,.failures-bus-voltage,.failure-disambiguator,.failures-feedback,.failures-branch-counter){color:var(--fr-muted)!important;font:500 14px/1.35 Arial,sans-serif!important;text-align:left!important;letter-spacing:normal!important;opacity:1!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failure-disambiguator{overflow-wrap:anywhere!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-state:empty{display:none!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.failures-bus-toggle,.hydraulic-leak-card)[data-failed="true"]{
+ background:var(--fr-active)!important;border:1px solid var(--fr-active-edge)!important;color:var(--fr-active-text)!important;
+}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle[data-failed="true"] .failures-bus-state{color:var(--fr-active-text)!important;font-weight:600!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle[data-failed="true"] strong{font-weight:600!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-bus-toggle:disabled{opacity:1!important;color:var(--fr-muted)!important;background:var(--fr-subtle)!important;cursor:default!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-feedback[data-error="true"]{color:var(--fr-active-text)!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .hydraulic-leak-choices{display:grid!important;grid-template-columns:1fr 1fr!important;width:100%;gap:7px}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .hydraulic-leak-choices>.failures-bus-toggle{min-height:40px!important;padding:6px 8px!important;align-items:center!important;text-align:center!important;font-size:15px!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .efb-fault-network>details>summary::-webkit-details-marker{display:none}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .efb-random-failures{color:var(--fr-ink)!important;background:var(--fr-bg)!important;}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .efb-random-failures :is(p,strong,span,label){color:var(--fr-ink)!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.failures-fuel-row,.failures-electrical-content){background:transparent!important;border-color:var(--fr-edge)!important}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.failures-fuel-field,.failures-fuel-reading){color:var(--fr-muted)!important}
+/* Keep the disclosure arrow next to its label, count at the far right. */
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover :is(.efb-fault-network>details>summary,.failures-section-title){justify-content:flex-start!important;}
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover .failures-section-title .failures-branch-counter{margin-left:auto!important}
+/* Never reveal hidden native actions, inactive subjects or search results,
+   even where older layout rules carry their own display !important. */
+.efb-mount[data-efb-page="failures"] #failuresHeaderPopover [hidden][hidden][hidden]{display:none!important}

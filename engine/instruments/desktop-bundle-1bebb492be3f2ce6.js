@@ -34,7 +34,10 @@ try{
      dt>1||raw.revision<prev.revision)
    return {...raw,presentationSource:VERSION};
   const next={...raw,presentationSource:VERSION};
-  for(const [field,config]of Object.entries(settings)){
+  for(const [field,baseConfig]of Object.entries(settings)){
+   // Shared display already estimates transport age; retain only a small
+   // visual correction filter. Solo presentation retains existing tuning.
+   const config=raw.sharedPresentation?{tau:.045,rate:baseConfig.rate*1.5}:baseConfig;
    if(!finite(raw[field]))continue;
    if(field==='trueHeadingDeg'){
     const previous=prev[field],delta=((raw[field]-previous+540)%360)-180;
@@ -75,7 +78,7 @@ try{
   if(!raw){reset();return;}
   if(raw.paused===true||(!win.B737UnifiedFlightScenarioV1?.getDisplayState&&win.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.paused===true)){
    // A paused reload must publish its initial frame immediately, not the old scenario.
-   if(!frame){frame=Model.stepFrame(null,raw,0);active=true;paints++;
+   if(!frame||raw.sharedPresentation&&(frame.revision!==raw.revision||frame.elapsedSec!==raw.elapsedSec||frame.paused!==true||frame.iasKt!==raw.iasKt||frame.altitudeFt!==raw.altitudeFt)){frame=Model.stepFrame(null,raw,0);active=true;paints++;
     win.dispatchEvent(new CustomEvent('b737:flight-presentation-frame',{detail:{schema:'B737_FLIGHT_PRESENTATION_FRAME_V1',source:VERSION,originalRevision:raw.revision,frame}}));}
    lastTime=null;
    return; // pause needs no continuous RAF/repainting
@@ -1736,7 +1739,63 @@ try{
   const wind=finite(frame.windKt)?Math.max(0,frame.windKt):0;
   const tas=finite(frame.tasKt)?frame.tasKt:gs;
   const fastest=Math.max(80,gs,tas+wind);
-  return Math.max(.18,groundTurnRadius(fastest,bank,1));
+  // Reserve up to two degrees of bank for the simulator's finite roll actuator.
+  // The controller still has the original max bank; the speed-dependent reserve
+  // avoids a zero-margin turn that cannot reach the inbound tangent without
+  // cutting across it. This is a training approximation, not procedure design.
+  return Math.max(.18,groundTurnRadius(fastest,Math.max(10,bank-2*clamp((tas-230)/65,0,1)),1));
+ }
+ // A committed basic HOLD pattern is planned from its own authored CAS,
+ // not the aircraft's instantaneous GS or the preceding waypoint's crossing
+ // speed. Both EHSI preview and the holding controller request this owner.
+ // The entry remains a separate live guidance path. Snapshot the reference
+ // environment on first planning: a change in actual heading, IAS or GS
+ // during entry/circuit cannot resize the drawing. Explicit edits to the
+ // authored HOLD or forecast inputs produce a new pattern.
+ const plannedHoldPatterns=new Map();
+ function holdPattern(fix,course,{performance={},fuelKg=null,frame={},context=0,previewSpeed=210,profileSpeed=null,profileAltitude=null}={}){
+  const h=fix?.hold;
+  const positive=v=>finite(v)&&v>=100&&v<=450;
+  if(!coord(fix)||!h||!finite(course)||!['L','R'].includes(h.dir))return null;
+  const authoredSpeed=positive(h.speed)?h.speed:null;
+  const legSpeed=h.routeProfile===true&&positive(fix.speed)?fix.speed:null;
+  const altitudeValid=v=>finite(v)&&v>=-1000&&v<=41000;
+  const authoredAltitude=altitudeValid(h.altitudeFt)?h.altitudeFt:
+   altitudeValid(fix.altitude?.ft)&&!fix.altitude?.restriction?fix.altitude.ft:null;
+  const cruise=alt(performance.CRZ_ALT)?.ft??null;
+  const key=JSON.stringify([context,h.origin??'',h.dest??'',h.key??h.ident??'',
+   fix.lat,fix.lon,norm(course),h.dir,h.time??null,h.dist??null,authoredSpeed,
+   h.routeProfile===true,legSpeed,authoredAltitude,fix.altitude?.ft??null,
+   fix.altitude?.restriction??null,cruise,performance.CRZ_WIND??null,
+   performance.PERF_TEMP_SOURCE??null,performance.TC_OAT??null,performance.ISA_DEV??null]);
+  const previous=plannedHoldPatterns.get(key);
+  if(previous)return previous;
+  const recommended=holdBestSpeed(performance,fuelKg);
+  const linkedSpeed=h.routeProfile===true&&positive(profileSpeed)?profileSpeed:null;
+  const cas=authoredSpeed??legSpeed??linkedSpeed??(positive(recommended)?recommended:null)??(positive(previewSpeed)?previewSpeed:210);
+  const source=authoredSpeed!==null?'AUTHORED_HOLD_CAS':legSpeed!==null||linkedSpeed!==null?'ROUTE_PROFILE_CAS':
+   positive(recommended)?'BEST_HOLD_CAS':'TRAINING_REFERENCE_CAS';
+  const constraint=fix.altitude,legal=v=>altitudeValid(v)&&(constraint?.restriction==='A'?v>=constraint.ft:
+   constraint?.restriction==='B'?v<=constraint.ft:true);
+  const altitude=authoredAltitude??[h.routeProfile===true?profileAltitude:null,cruise,frame.altitudeFt,
+   constraint?.ft,0].find(legal)??0;
+  // Use the same compressible CAS/TAS conversion and entered forecast inputs
+  // as the FMC predictor; observed ambient conditions persist if no forecast
+  // was entered. Do not use the ground-speed sample as an IAS substitute.
+  const ft=clamp(altitude,0,41000);
+  const ambient=Number.isFinite(frame.satC)?frame.satC:frame.oatC;
+  const currentFt=finite(frame.pressureAltitudeFt)?frame.pressureAltitudeFt:frame.altitudeFt;
+  const actual={...frame,satC:finite(ambient)?ambient:undefined,pressureAltitudeFt:finite(currentFt)?currentFt:undefined};
+  const env=perfInputs(performance,fuelKg,{forecast:true,actual});
+  const tas=tasAtCas(cas,ft,env.isa);
+  const windFromDeg=env.windFromDeg,windKt=env.windKt,reference={gsKt:tas,tasKt:tas,windFromDeg,windKt};
+  const gs=vectorWind(reference,course).along??tas,bank=holdTurnBank(tas);
+  const points=Object.freeze(holdGeometry(fix,course,gs,ft,bank,reference).map(Object.freeze));
+  const pattern=Object.freeze({points,casKt:cas,tasKt:tas,inboundGsKt:gs,bankDeg:bank,
+   altitudeFt:ft,windFromDeg,windKt,legNm:h.dist??Math.max(.2,gs*(h.time??(ft>14000?1.5:1))/60),
+   radiusNm:holdGroundRadius(reference,gs,bank),source});
+  if(plannedHoldPatterns.size>=128)plannedHoldPatterns.delete(plannedHoldPatterns.keys().next().value);
+  plannedHoldPatterns.set(key,pattern);return pattern;
  }
  function holdEntry(fix,course,arrival,gs,altitude,bank,arrivalTrack=arrival,frame={},forceDirect=false,timedNm=null,returnFrame=null,committedEntryScale=null){
   const dir=fix.hold.dir==='L'?-1:1,rel=delta(course,arrival),d=rel===-180?-180:dir*rel;
@@ -2127,7 +2186,10 @@ function followHold(points,step,frame,gs,stop=null){
    if(hold&&finite(mag)&&frame.airborne===true){
     const inbound=norm(hold.inbound+mag),gs=Math.max(100,frame.gsKt||frame.iasKt||180),bank=holdTurnBank(frame.tasKt??gs);
     const config=JSON.stringify([hold.inbound,hold.dir,hold.time,hold.dist,hold.speed,hold.routeProfile,leg.speed,leg.altitude]);
-    const geometry=()=>holdGeometry(leg,inbound,gs,frame.altitudeFt,bank,frame);
+    const pattern=()=>{const linked=holdProfileTarget(plan,leg);return holdPattern(leg,inbound,{
+     performance:plan.performance,fuelKg:conditions.fuelKg,frame,context:plan.originResetRevision,
+     profileSpeed:linked?.speed,profileAltitude:linked?.altitude});};
+    const geometry=()=>pattern()?.points??holdGeometry(leg,inbound,gs,frame.altitudeFt,bank,frame);
     const approachKey=JSON.stringify([plan.originResetRevision,plan.revision,index,hold.key,leg.lat,leg.lon]);
     const prior=holdApproach?.key===approachKey?holdApproach.position:null;
     const passed=history.at(-1),qualifiedAxis=coord(leg.from)||passed?.index===index-1&&coord(passed);
@@ -2152,7 +2214,8 @@ function followHold(points,step,frame,gs,stop=null){
       const outboundIndex=entry.phases?.indexOf('ENTRY OUTBOUND')??-1;
       const entryTimer=entry.kind!=='DIRECT'&&finite(entry.nominalOutboundSec)&&outboundIndex>=1&&finite(frame.elapsedSec)?
        {outboundIndex,started:null,done:false,seed:{inbound,heading:frame.trueHeadingDeg,gs,altitude:frame.altitudeFt,bank,track:motion,frame:{tasKt:frame.tasKt,windKt:frame.windKt,windFromDeg:frame.windFromDeg}}}:null;
-      holding={key:hold.key,points:entry.points,race:entry.race,entry:entry.kind,entrySpec:entry,entryTimer,step:1,laps:0,config,exitInhibited:false,exitPath:false};
+      const committed=geometry(),directCircuit=entry.points===entry.race;
+      holding={key:hold.key,points:directCircuit?committed:entry.points,race:committed,entry:entry.kind,entrySpec:entry,entryTimer,step:1,laps:0,config,exitInhibited:false,exitPath:false};
      }
     }else if(returning){
      holdReturn={course:inboundLeg.course,xtk:inboundLeg.xtk,track:bearing(vec(frame,turnaround??leg)),distance:distanceToFix};
@@ -2177,28 +2240,42 @@ function followHold(points,step,frame,gs,stop=null){
        else{
         const join=holding.entrySpec.returnsToFix&&holding.laps===0?
          holdEntry(leg,inbound,frame.trueHeadingDeg,gs,frame.altitudeFt,bank,motion,frame,true):null;
-        holding.race=geometry();holding.points=join&&!join.unavailable?join.points:holding.race;
+        holding.race=geometry();holding.points=join&&!join.unavailable&&join.points!==join.race?join.points:holding.race;
         if(join&&!join.unavailable)holding.entrySpec=join;
-        holding.step=1;holding.laps++;holding.exitInhibited=false;p=followHold(holding.points,holding.step,frame,gs);holding.step=p.step;
+        holding.step=1;holding.laps++;holding.inboundCapture=false;holding.exitInhibited=false;p=followHold(holding.points,holding.step,frame,gs);holding.step=p.step;
        }
      }
      if(holding){
       track=p.track;course=inbound;engage=true;remaining=length(vec(frame,leg));bearingTo=bearing(vec(frame,leg));xtk=p.xtk;
       // The sampled entry skeleton defines the sector and outbound time, but
       // its last tangent assumes instantaneous bank and a fixed radius.
-      // Give a teardrop's live inbound capture authority before that tangent,
-      // when the return turn is within four six-degree samples of the join.
-      // Latch the controller once acquired; never recapture the skeleton's
-      // stale tangent when GS or wind changes during roll-out.
+      // Apply live inbound capture to *every* entry type and every lap.
+      // Pure racetracks have a longer 15°-sampled turn; enter capture early
+      // enough to retain lateral roll-out room (without altering outbound
+      // timing or creating an early direct-to-fix shortcut). Entry skeletons
+      // use the qualified return/intercept phases and their tighter angles.
+      // Latch capture until the verified crossing, reset only on a new lap.
       const entryIntercept=holding.entrySpec.phases?.indexOf('INBOUND INTERCEPT')??-1;
-      const offsetCapture=holding.entry==='TEARDROP'&&holding.laps===0&&entryIntercept>=1&&
-       (holding.inboundCapture===true||holding.step>=entryIntercept-4&&Math.abs(delta(motion,inbound))<=65);
+      const entryFinal=holding.entrySpec.phases?.indexOf('INBOUND')??-1;
+      const raceCapture=holding.points===holding.race&&holding.step>=17;
+      const highSpeedCapture=clamp(((frame.tasKt??gs)-240)/55,0,1);
+      const entryCapture=holding.laps===0&&entryIntercept>=1&&holding.step>=entryIntercept-(holding.entry==='PARALLEL'?10:4+3*highSpeedCapture)&&holding.step<=entryFinal;
+      const offsetCapture=holding.inboundCapture===true||
+       (raceCapture&&Math.abs(delta(motion,inbound))<=125||entryCapture&&Math.abs(delta(motion,inbound))<=(holding.entry==='PARALLEL'?100:65+20*highSpeedCapture));
       if(offsetCapture){
        const u={x:Math.sin(inbound*RAD),y:Math.cos(inbound*RAD)},crossTrack=cross(u,vec(leg,frame));
        holding.inboundCapture=true;
        const side=Math.sign(crossTrack),x=Math.abs(crossTrack),angle=side*delta(inbound,motion);
        const planned=activeLineCapture(inbound,crossTrack,frame),existing=Math.abs(delta(inbound,planned));
-       const nominal=Math.min(30,Math.atan2(x,Math.max(.42,gs*8/3600))/RAD);
+       // Parallel may return from the opposite side at a large offset, and
+       // a short remaining inbound leg can similarly require more closure. A
+       // bounded 42° intercept there (not bank angle) tapers toward 30° and
+       // then the inbound tangent, rather than arriving at the fix offset.
+       const alongToFix=-dot(u,vec(leg,frame));
+       const closeJoin=clamp((Math.atan2(x,Math.max(.35,alongToFix*.65))/RAD-20)/15,0,1);
+       const wide=30+12*clamp((x-.7)/1.3,0,1)*Math.max(holding.entry==='PARALLEL'&&holding.laps===0?1:0,closeJoin);
+       const horizon=Math.max(.48,gs*9/3600)+(Math.max(.65,gs*12/3600)-Math.max(.48,gs*9/3600))*clamp(alongToFix/1.4,0,1);
+       const nominal=Math.min(wide,Math.atan2(x,horizon)/RAD);
        track=norm(inbound+side*(existing+Math.max(0,nominal-existing)*clamp((x-.06)/.3,0,1)));xtk=crossTrack;
        const lead=rolloutTrackLead(frame,motion);
        turnSteering=norm(vectorWind(frame,track).heading-lead);
@@ -2209,7 +2286,7 @@ function followHold(points,step,frame,gs,stop=null){
         const rates=globalThis.B737FlightControlLawsV1?.RATES;
         const slewSec=Math.max(0,bank+side*(frame.bankDeg??0))/(rates?.lnavRollDegSec??6)*.55+
          (rates?.lnavRollTauSec??.5)+.1;
-        const room=Math.max(.002,Math.abs(crossTrack)*.87-gs*slewSec/3600*Math.sin(angle*RAD));
+        const room=Math.max(.002,Math.abs(crossTrack)*(.87-.08*highSpeedCapture)-gs*slewSec/3600*Math.sin(angle*RAD));
         const needed=Math.atan2((gs*TURN_KT_TO_MPS)**2*(1-Math.cos(angle*RAD)),TURN_G*room*1852*crabCos(frame,motion))/RAD;
         const afterRoll=angle+side*lead;
         const correction=clamp(Math.min(bank,needed),0,bank)*clamp(afterRoll/2,0,1);
@@ -2500,7 +2577,7 @@ function followHold(points,step,frame,gs,stop=null){
   }
   return {evaluate,reset,reseedFocusedLab};
  }
- return Object.freeze({compile,approachTarget,segment,greatCircleSegment,activeLineCapture,flyByPath,directToPath,progressGeometry,vertical,perfInputs,planFuelEligibility,phaseSpeed,sharedEconomy,climbReference,crossoverAltitudeFt,speedCap,routeForecast,retainedLegPlan,rtaCommand,progressRta,previewRta,rtaDraftKey,modifiedProgress,modificationKey,casAtMach,tasAtCas,holdGeometry,holdEntry,holdTurnBank,holdStats,holdBestSpeed,create});
+ return Object.freeze({compile,approachTarget,segment,greatCircleSegment,activeLineCapture,flyByPath,directToPath,progressGeometry,vertical,perfInputs,planFuelEligibility,phaseSpeed,sharedEconomy,climbReference,crossoverAltitudeFt,speedCap,routeForecast,retainedLegPlan,rtaCommand,progressRta,previewRta,rtaDraftKey,modifiedProgress,modificationKey,casAtMach,tasAtCas,holdGeometry,holdPattern,holdEntry,holdTurnBank,holdStats,holdBestSpeed,create});
 });
 
 }catch(error){queueMicrotask(()=>{throw error});}

@@ -159,7 +159,7 @@
  }
  win.requestAnimationFrame(focusMain);
  doc.addEventListener('click',e=>{
-  if(win.B737VisualFirstShellV1.adopted)return;
+  if(win.B737VisualFirstShellV1.adopted||doc.documentElement.dataset.unifiedCduLab==='fo')return;
   const button=e.target.closest?.('[data-focus],#zoomOut,#zoomIn,#fit,#native');
   if(!button)return;
   interacted=true;
@@ -173,6 +173,7 @@
   vp.scrollTop=Math.max(0,top*zoom-h/2);
  });
  vp.addEventListener('wheel',e=>{
+  if(doc.documentElement.dataset.unifiedCduLab==='fo'){if((e.ctrlKey||e.metaKey)&&e.cancelable)e.preventDefault();return;}
   if(win.B737VisualFirstShellV1.adopted)return;
   interacted=true;
   if(!(e.ctrlKey||e.metaKey))return;
@@ -185,6 +186,7 @@
  },{passive:false});
  let drag=null;
  vp.addEventListener('pointerdown',e=>{
+  if(doc.documentElement.dataset.unifiedCduLab==='fo')return;
   if(win.B737VisualFirstShellV1.adopted||e.pointerType!=='mouse'||e.button!==0||
     e.target.closest?.('button,input,select,a,iframe,[data-control]'))return;
   interacted=true;

@@ -154,14 +154,14 @@
   }
   ctx.restore();
  }
- // Every drum turns downward as CAS increases. Higher places move ONLY
- // in the final 1-kt interval before their respective carry (179→180,
- // 199→200); the same position function reverses naturally on deceleration.
+ // Keep higher orders stable through the final full knot. Roll
+ // the units within a decade; at each decade boundary commit every
+ // affected digit together (099 -> 100, 179 -> 180, 199 -> 200).
  function drumFrames(ias){
-  const speed=Math.max(45,ias);
+  const speed=Math.max(45,ias),whole=Math.floor(speed);
   return [100,10,1].map(place=>{
-   const digit=Math.floor(speed/place)%10;
-   const phase=Math.max(0,Math.min(1,speed%place-(place-1)));
+   const digit=Math.floor(whole/place)%10;
+   const phase=place===1&&whole%10!==9?speed-whole:0;
    return {digit,next:(digit+1)%10,phase};
   });
  }

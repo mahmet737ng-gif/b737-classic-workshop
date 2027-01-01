@@ -6,7 +6,7 @@
  */
 (function(root,factory){'use strict';const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.B737CabinPressurePlantV1=api;})(typeof globalThis!=='undefined'?globalThis:null,function(){'use strict';
  const P0=101325,RGAS=287.05,TEMP_K=293.15,FT=0.3048,PSI=6894.757293168;
- const PARAMETERS=Object.freeze({cabinVolumeM3:220,packMassFlowKgS:0.62,maxValveAreaM2:0.006,leakAreaM2:0.00008,autoFullStrokeSeconds:24,manualFullStrokeSeconds:20,cpcsManualAcFullStrokeSeconds:20,cpcsManualDcFullStrokeSeconds:40,positiveReliefPsid:8.65,negativeReliefPsid:-0.5,maxCabinScheduleFt:8000,nominalCabinClimbFtMin:450,nominalCabinDescentFtMin:350});
+ const PARAMETERS=Object.freeze({cabinVolumeM3:220,packMassFlowKgS:0.62,maxValveAreaM2:0.006,leakAreaM2:0.00008,autoFullStrokeSeconds:24,manualFullStrokeSeconds:20,positiveReliefPsid:8.65,negativeReliefPsid:-0.5,maxCabinScheduleFt:8000,nominalCabinClimbFtMin:450,nominalCabinDescentFtMin:350});
  // FCOM CPCS rate trip is expressed as sea-level-equivalent pressure
  // change; the CAB RATE gauge instead uses the cabin-altitude derivative.
  const SEA_LEVEL_PA_PER_FT=P0*5.25588*FT/44330.77;
@@ -64,9 +64,6 @@
   const opening=/DRIVE_FULL_OPEN|SLOWLY_OPEN_FULL/.test(command);
   const prepress=/PREPRESS|MODULATE_TOWARD_CLOSE/.test(command);
   const manual=env.mode==='MAN'||env.mode==='MAN_AC'||env.mode==='MAN_DC';
-  // Only a powered CPCS standby command receives the selected training rate.
-  const standbyRate=env.mode==='STBY'&&finite(env.standbyRateTargetFtMin)?clamp(env.standbyRateTargetFtMin,50,2000):null;
-  const standbyRegulated=standbyRate!==null&&!failed;
   const hasPacks=env.packsAvailable!==false&&env.bleedAirAvailable!==false;
   const packs=hasPacks?clamp(finite(env.packMassFlowKgS)?env.packMassFlowKgS:PARAMETERS.packMassFlowKgS,0,2):0;
   const cpcs=env.cpcsFlowModel===true;
@@ -104,13 +101,13 @@
    const packVent=cpcs?packs*Math.exp(Math.min(0,delta/65)):0;
    const flowAtFull=Math.max(orificeOutflow,packVent);
    let demanded=s.valveOpenFraction;
-   if(opening&&!standbyRegulated)demanded=1;
+   if(opening)demanded=1;
    else if(manual){
     if(command==='OPEN')demanded=1;
     if(command==='CLOSE')demanded=0;
    }else if(!failed){
     const currentAlt=altitudeFromPressureFt(s.pressurePa);
-    const desiredRate=clamp((target-currentAlt)*(standbyRegulated?4:.22),-(standbyRegulated?standbyRate:PARAMETERS.nominalCabinDescentFtMin),standbyRegulated?standbyRate:PARAMETERS.nominalCabinClimbFtMin);
+    const desiredRate=clamp((target-currentAlt)*0.22,-PARAMETERS.nominalCabinDescentFtMin,PARAMETERS.nominalCabinClimbFtMin);
     const pressurePerFt=-s.pressurePa*5.25588*FT/(44330.77*(Math.max(0.04,1-currentAlt*FT/44330.77)));
     const desiredDpdt=pressurePerFt*desiredRate/60;
     // The educational leak exercise uses measured cabin pressure error
@@ -119,16 +116,9 @@
     const pressureErrorCorrection=extraLeak===0?0:clamp((currentAlt-target)*0.004,0,1);
     const desiredOutflow=packs-pressureErrorCorrection-desiredDpdt*PARAMETERS.cabinVolumeM3/(RGAS*TEMP_K);
     demanded=flowAtFull>0.015?clamp(desiredOutflow/flowAtFull,0,1):0;
-    if(env.onGround&&!prepress&&!standbyRegulated)demanded=1;
+    if(env.onGround&&!prepress)demanded=1;
    }
-   // FCOM SHI 2.40.5/2.40.10 identifies separate CPCS AC/DC drives
-   // and explicitly says MAN AC operates faster than MAN DC. The 20/40 s
-   // CPCS travel times are trainer tuning, NOT published CPCS timings.
-   // Retain the existing DCPCS MAN 20 s model (FCOM 2.40.11).
-   const fullStroke=env.mode==='MAN_AC'?PARAMETERS.cpcsManualAcFullStrokeSeconds:
-     env.mode==='MAN_DC'?PARAMETERS.cpcsManualDcFullStrokeSeconds:
-     manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds;
-   const motorRate=dt/fullStroke;
+   const motorRate=dt/(manual?PARAMETERS.manualFullStrokeSeconds:PARAMETERS.autoFullStrokeSeconds);
    s.valveOpenFraction=clamp(s.valveOpenFraction+clamp(demanded-s.valveOpenFraction,-motorRate,motorRate),0,1);
    const area=shellLeakArea+PARAMETERS.maxValveAreaM2*s.valveOpenFraction;
    const v=Math.sqrt(2*rho*Math.abs(delta));
@@ -137,18 +127,7 @@
     shellLeakArea*v+s.valveOpenFraction*flowAtFull:
     signedOrifice+s.valveOpenFraction*packVent;
    const dpdt=(packs-massRate)*(RGAS*TEMP_K)/PARAMETERS.cabinVolumeM3;
-   // Ideal controlled standby response for the training simulator. FCOM
-   // defines selected cabin-altitude rates, but not the detailed servo map.
-   // A healthy, supplied STBY controller tracks the selected rate toward
-   // target; actual pressure relief, loss of actuation, and leaks retain
-   // the provisional mass-flow physics. Valve demand still follows the
-   // commanded pressure derivative and its existing motor travel limit.
-   const currentAlt=altitudeFromPressureFt(s.pressurePa);
-   const standbyCanRegulate=standbyRegulated&&extraLeak===0&&(packs>0||(target>=currentAlt&&delta>0));
-   if(standbyCanRegulate){
-    const nextAlt=currentAlt+clamp(target-currentAlt,-standbyRate*dt/60,standbyRate*dt/60);
-    s.pressurePa=pressureAtFt(nextAlt);
-   }else s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
+   s.pressurePa=Math.max(5000,s.pressurePa+dpdt*dt);
    // Mechanical relief valves work passively, even when DCPCS/CPCS failed.
    s.pressurePa=Math.min(s.pressurePa,ambient+PARAMETERS.positiveReliefPsid*PSI);
    s.pressurePa=Math.max(s.pressurePa,ambient+PARAMETERS.negativeReliefPsid*PSI);

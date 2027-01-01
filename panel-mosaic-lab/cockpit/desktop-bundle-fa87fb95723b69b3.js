@@ -149,9 +149,10 @@ try{
   const s=root.B737UnifiedFlightScenarioV1?.getState?.();
   return Number.isFinite(s?.altitudeFt)?s.altitudeFt:31000;
  }
+ const rapidFollower=()=>root.B737CrewAuthorityV1?.isFollower?.()===true;
  function syncTakeAction(){
   let button=$('rapidDecompressionTakeAction');
-  const show=pressure?.rapid===true&&pressure.severity==='uncontrolled'&&pressure.passengerOxygenDeployed&&!pressure.emergencyDescent;
+  const show=!rapidFollower()&&pressure?.rapid===true&&pressure.severity==='uncontrolled'&&pressure.passengerOxygenDeployed&&!pressure.emergencyDescent;
   if(!button&&show){const pause=$('flightScenarioSceneToggle');if(pause){button=doc.createElement('button');button.id='rapidDecompressionTakeAction';button.type='button';button.textContent='TAKE ACTION';button.className=pause.className;button.style.marginLeft='8px';button.addEventListener('click',()=>emergencyDescent());pause.after(button);}}
   if(button)button.hidden=!show;
  }
@@ -162,6 +163,7 @@ try{
   syncTakeAction();renderNeeded=true;return true;
  }
  function armRapid(type){
+  if(new URLSearchParams(root.location.search).has('crewRoom')&&(root.B737CrewAuthorityV1?.isHost?.()!==true||root.B737CrewAuthorityV1?.context?.()?.online!==true))throw Error('Only the connected host can arm rapid decompression');
   if(!['CONTROLLABLE','UNCONTROLLABLE'].includes(type))throw Error('INVALID RAPID DECOMPRESSION TYPE');
   const flight=root.B737UnifiedFlightScenarioV1?.getState?.();
   if(!flight?.airborne||Math.abs(flight.altitudeFt-30000)>200)throw Error('FL300 CRUISE NOT READY');
@@ -275,10 +277,10 @@ try{
     s.severity==='uncontrolled'?'UNCONTROLLED DEPRESSURIZATION':'CONTROLLED PRESSURE LOSS';
   return pressureState();
  }
- function reportPressure(){
+ function reportPressure(visualOnly=false){
   if(!pressure)return;
   const p=pressureState();
-  if(p.rapid){try{root.B737ISNCockpitV1?.instructor?.({type:'WARNING_SENSOR',key:'cabinAltitudeFt',value:p.cabinAltitudeFt});}catch(_){}}
+  if(p.rapid&&!visualOnly){try{root.B737ISNCockpitV1?.instructor?.({type:'WARNING_SENSOR',key:'cabinAltitudeFt',value:p.cabinAltitudeFt});}catch(_){}}
   const system=root.B737AircraftProfileStore?.get?.()?.pressurization||'CPCS';
   root.B737UnifiedCabinNeedles?.setMeasuredReadings?.({
    cabinAltitudeFt:p.cabinAltitudeFt,differentialPsid:p.differentialPsid,
@@ -291,6 +293,23 @@ try{
     ' FT · CAB RATE '+Math.round(p.cabinRateFtMin).toLocaleString('en-US')+
     ' FT/MIN · DIFF '+p.differentialPsid.toFixed(2)+' PSI · '+p.state;
  }
+ function readCrewRapid(){return pressure?.rapid===true?pressureState():null;}
+ function applyCrewRapid(p){
+  if(!rapidFollower())return false;
+  if(p===null){if(pressure?.rapid){pressure=null;present('air','autoFail',false);overheadFault('press-auto-fail',false);overheadFault('pass-oxygen',false);renderNeeded=true;syncTakeAction();}return true;}
+  const nums=['cabinAltitudeFt','cabinRateFtMin','aircraftAltitudeFt','differentialPsid','elapsedSec','delaySec'];
+  if(p?.rapid!==true||p.cause!=='autoFail'||!['controlled','uncontrolled'].includes(p.severity)||!nums.every(k=>Number.isFinite(p[k]))||
+   p.cabinAltitudeFt< -1000||p.cabinAltitudeFt>45000||Math.abs(p.cabinRateFtMin)>6000||p.aircraftAltitudeFt< -1000||p.aircraftAltitudeFt>45000||
+   p.differentialPsid< -1||p.differentialPsid>20||p.elapsedSec<0||p.delaySec<0||p.delaySec>10||
+   !['NONE','OPEN','CLOSE'].includes(p.manualControl)||typeof p.emergencyDescent!=='boolean'||typeof p.passengerOxygenDeployed!=='boolean'||
+   !['NORMAL','CABIN ALTITUDE WARNING','UNCONTROLLED DEPRESSURIZATION','CONTROLLED PRESSURE LOSS'].includes(p.state))return false;
+  const previous=pressure;pressure=JSON.parse(JSON.stringify(p));
+  if(!previous?.rapid||(previous.delaySec>0)!==(pressure.delaySec>0)){
+   const warning=pressure.delaySec<=0;present('air','autoFail',warning);overheadFault('press-auto-fail',warning);
+  }
+  if(previous?.passengerOxygenDeployed!==pressure.passengerOxygenDeployed)overheadFault('pass-oxygen',pressure.passengerOxygenDeployed);
+  renderNeeded=true;syncTakeAction();reportPressure(true);return true;
+ }
  function render(){
   if(!installed)return;
   paintFailures();maskDisplays();
@@ -298,7 +317,7 @@ try{
  }
  function tick(){
   const t=root.performance.now();const elapsed=lastPerformance?clamp((t-lastPerformance)/1000,0,.5):0;lastPerformance=t;
-  if(pressure){if(!pressure.rapid||!root.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.paused)stepPressure(elapsed);reportPressure();}
+  if(pressure){if(!pressure.rapid||!rapidFollower()&&!root.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.paused)stepPressure(elapsed);reportPressure(pressure.rapid&&rapidFollower());}
   if(renderNeeded){render();renderNeeded=false;}
  }
  function create(tag,cls,txt,parent){
@@ -456,7 +475,7 @@ try{
   return true;
  }
  const api=Object.freeze({version:'INSTRUCTOR-NONNORMAL-0001',catalog:G,toggle,startScenario,
-  startPressure,stepPressure,pressureState,manualControl,emergencyDescent,armRapid,clearRapid,
+  startPressure,stepPressure,pressureState,manualControl,emergencyDescent,armRapid,clearRapid,readCrewRapid,applyCrewRapid,
   getState:()=>({active:Object.fromEntries(Object.entries(busy).map(([k,v])=>[k,[...v]])),pressure:pressureState(),installed}),mount});
  root.B737UnifiedInstructorNonNormalV1=api;
  root.addEventListener('b737:flight-scenario-stopped',clearRapid);

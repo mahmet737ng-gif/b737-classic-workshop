@@ -35,9 +35,10 @@
   const active=(reading.status==='VALID'||reading.status==='SENSOR_FAILURE_TRANSIENT')&&numeric;
   const state=active?'TRACK':held?'HOLD':'BLANK';
   const value=state==='BLANK'?null:reading.value;
-  const digital=signal==='fuelFlow'&&fuelMode==='USED'&&state==='TRACK'&&finite(reading.digitalValue)
-   ?reading.digitalValue:value;
-  return Object.freeze({status:reading.status,state,value,digital,
+  const authoritativeDigital=signal==='fuelFlow'&&reading.crewFuelDigital===true;
+  const digital=authoritativeDigital?(state==='TRACK'&&finite(reading.digitalValue)?reading.digitalValue:null):
+   signal==='fuelFlow'&&fuelMode==='USED'&&state==='TRACK'&&finite(reading.digitalValue)?reading.digitalValue:value;
+  return Object.freeze({status:reading.status,state,value,digital,authoritativeDigital,
    reason:reading.reason||null,quality:reading.feedQuality||null,
    power:reading.power||'UNKNOWN',pointer:reading.pointer||'UNKNOWN',
    raw:numeric?reading.value:null});
@@ -64,13 +65,13 @@
     const min=range?.values?.[0],max=range?.values?.at(-1);
     const limit=v=>finite(v)&&finite(min)&&finite(max)?clamp(v,min,max):v;
     const target=limit(p.value);
-    const digital=p.digital===p.value?target:p.digital;
+    const digital=p.authoritativeDigital?p.digital:p.digital===p.value?target:p.digital;
     const saturated=finite(p.value)&&target!==p.value;
     const old=frames.get(s.id);
     const changed=!old||old.target!==target||old.state!==p.state||
      old.digital!==digital||old.status!==p.status||old.saturated!==saturated;
     const state={
-     ...s,target,digital,state:p.state,status:p.status,saturated,
+     ...s,target,digital,authoritativeDigital:p.authoritativeDigital===true,state:p.state,status:p.status,saturated,
      rawBackendValue:p.raw,reason:p.reason,power:p.power,quality:p.quality,
      value:old?.value??(target??null),source:'ENGINE_INDICATION_BACKEND_V2',
      tick:old?.tick||0,emitted:old?.emitted??null,emittedDigital:old?.emittedDigital??null
@@ -92,8 +93,8 @@
   }
   function paintOne(s,force=false){
    const number=finite(s.value)?s.value:null;
-   const digitalNumber=s.signal==='fuelFlow'&&s.state==='TRACK'&&
-      finite(s.digital)&&s.digital!==s.target?s.digital:number;
+   const digitalNumber=s.authoritativeDigital?(finite(s.digital)?s.digital:null):
+      s.signal==='fuelFlow'&&s.state==='TRACK'&&finite(s.digital)&&s.digital!==s.target?s.digital:number;
    // The first backend frame must claim every gauge, including BLANK.
    // Otherwise a null channel retains the old unowned needle/ECU data.
    const valueChanged=force||s.tick===0||s.emitted!==number;

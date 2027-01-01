@@ -98,6 +98,197 @@
    printed(518,152,23,'ALTITUDE X 1000 FEET – MAX PRESS SCHEDULE');
    return svg;
  }
+ // DCPCS only. Coordinates below refer to the existing 1086 x 1120 plate,
+ // before Unified maps it to the common Classic OH22 rectangle.
+ const dcNs='http://www.w3.org/2000/svg';
+ function dcSvg(parent,tag,attrs,text){
+   const el=root.createElementNS(dcNs,tag);
+   for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+   if(text!=null)el.textContent=text;
+   parent.append(el);return el;
+ }
+ function dcWindow(el,w,h){
+   return dcSvg(el,'svg',{viewBox:'0 0 '+w+' '+h,width:'100%',height:'100%','aria-hidden':'true'});
+ }
+ function dcLamp(l){
+   const el=root.createElement('span'),amber=['auto-fail','off-sched'].includes(l.id);
+   el.dataset.role='lamp';el.dataset.lamp=l.id;el.dataset.faceSystem='DCPCS';
+   el.className=amber?'amber':'green';
+   const [x,y,w,h]=model.lampFace('DCPCS',l.id);
+   pos(el,[x,y]);el.style.width=w*100+'%';el.style.height=h*100+'%';
+   const face=dcWindow(el,160,56);
+   const lines=l.id==='auto-fail'?['AUTO','FAIL']:l.id==='off-sched'?['OFF SCHED','DESCENT']:[l.label];
+   lines.forEach((s,i)=>dcSvg(face,'text',{x:80,y:lines.length===1?38:25+i*24,
+    'text-anchor':'middle','font-family':'Arial, sans-serif','font-weight':700,
+    'font-size':lines.length===1?27:l.id==='off-sched'?21:24,fill:'currentColor'},s));
+   return el;
+ }
+ const dcShapes=['1110111','0010010','1011101','1011011','0111010','1101011','1101111','1010010','1111111','1111011'];
+ function dcDisplay(el){
+   const windowFace=dcWindow(el,251,65);
+   for(let i=0;i<5;i++){
+     const cell=dcSvg(windowFace,'g',{transform:'translate('+(4+49*i)+' 2)'});
+     for(const [x,y,a] of [[5,0,0],[7,4,90],[40,4,90],[5,27,0],[7,31,90],[40,31,90],[5,54,0]]){
+       const len=a?26:30;
+       dcSvg(cell,'path',{d:'M0 3.5 3.5 0 H'+(len-3.5)+' L'+len+' 3.5 '+(len-3.5)+' 7 H3.5Z',transform:'translate('+x+' '+y+') rotate('+a+')'});
+     }
+   }
+ }
+ function dcPaintDigits(el,v,lit){
+   const str=lit&&Number.isInteger(v)?String(v).padStart(5,' '):'     ';
+   if(el.dataset.digits===str)return;
+   el.dataset.digits=str;
+   el.setAttribute('aria-label',el.dataset.display.replace('-display','')+' altitude '+(str.trim()?v+' ft':'blank'));
+   [...el.firstChild.children].forEach((cell,i)=>{
+     const mask=str[i]==='-'?'0001000':dcShapes[str[i]]||'0000000';
+     [...cell.children].forEach((bar,k)=>bar.setAttribute('fill',mask[k]==='1'?'#ffdfad':'#ffffff08'));
+   });
+ }
+ function dcGauge(){
+   const face=dcWindow(gauge,160,160);
+   for(let i=-4;i<=4;i++){
+     const angle=i*13.5;
+     dcSvg(face,'path',{d:'M80 8 V'+(i%2?16:23),stroke:'#f6f3de','stroke-width':i%2?2.2:4,transform:'rotate('+angle+' 80 80)'});
+   }
+   dcSvg(face,'path',{class:'dc-needle',fill:'#fffceb',d:'M80 8 L87 31 84 89 76 89 73 31Z'});
+   dcSvg(face,'path',{fill:'#24282c',stroke:'#0c0e12','stroke-width':2,d:'M2 68 Q80 57 158 68 V160 H2Z'});
+   for(const x of [19,141]){
+     dcSvg(face,'circle',{cx:x,cy:83,r:5,fill:'#11151a',stroke:'#494b4c'});
+     dcSvg(face,'path',{d:'M'+(x-3)+' 85l6 -4',stroke:'#40484b','stroke-width':1.8});
+   }
+ }
+ function dcPaintGauge(state,output,frac){
+   const manual=output.operatingMode==='MAN';
+   const value=Number.isFinite(frac)?frac:manual?output.manualValveFraction:null;
+   const ok=Number.isFinite(value)&&state.input?.dcPowerAvailable===true;
+   gauge.dataset.known=String(ok);
+   const pointer=gauge.querySelector('.dc-needle');
+   // Interpolate over the real observation interval. Repeated snapshots
+   // with identical sample/angle must not restart motion.
+   const angle=ok?-54+108*Math.max(0,Math.min(1,value)):null;
+   const now=performance.now(),sample=output.physical?.timeMs,old=valveMotion;
+   if(!old||old.pointer!==pointer||!ok){
+     pointer.style.transitionDuration='0ms';
+     if(ok)pointer.style.transform='rotate('+angle+'deg)';
+     valveMotion={pointer,angle,at:now,sample,known:ok};
+   }else if(old.sample!==sample||old.angle!==angle||!old.known){
+     if(old.angle!==angle||!old.known){
+       pointer.style.transitionDuration=Math.min(1100,Math.max(80,old.known?now-old.at:1000))+'ms';
+       pointer.style.transform='rotate('+angle+'deg)';
+     }
+     valveMotion={pointer,angle,at:now,sample,known:ok};
+   }
+   gauge.title=ok?'Outflow valve · '+Math.round(100*value)+'% open (trainer)':'Valve position unavailable';
+   gauge.setAttribute('aria-label',gauge.title);
+ }
+ function dcTurn(el,c){
+   // Use the same native touch owner as the physical altitude controls, so
+   // Safari/iPad touch, mouse and pen do not create duplicate commands.
+   // Keep an authoritative selection shadow only for the current drag.
+   let suppressUntil=0;
+   function sample(){
+     if(!received||system!=='DCPCS'||received.state.input?.dcPowerAvailable!==true)return null;
+     const v=model.readControl(system,c,received.state);
+     return Number.isFinite(v)?v:null;
+   }
+   function adjust(v,n){
+     if(v==null||!n)return v;
+     const next=Math.max(c.min,Math.min(c.max,v+n*c.step));
+     if(next!==v)dispatch(c,next);
+     return next;
+   }
+   function begin(point,id,source){
+     const alt=sample();if(alt===null||!el.isConnected)return false;
+     if(rotaryGesture){
+       if(source!=='touch'||rotaryGesture.el!==el||rotaryGesture.source!=='pointer'||!rotaryGesture.finger)return false;
+       finishRotary(rotaryGesture);
+     }
+     const box=el.getBoundingClientRect();if(!(box.width>0&&box.height>0))return false;
+     rotaryGesture={el,id,source,finger:source==='touch'||point.pointerType==='touch',x:point.clientX,y:point.clientY,lastY:point.clientY,
+       travel:0,moved:false,box,alt:sample(),suppress:()=>{suppressUntil=performance.now()+700;}};
+     el.dataset.gestureActive='true';el.dataset.gestureSource=source;return true;
+   }
+   function move(g,point){
+     if(sample()===null)return;
+     const dy=g.lastY-point.clientY;
+     g.lastY=point.clientY;
+     const moved=Math.hypot(point.clientX-g.x,point.clientY-g.y)>5;
+     if(!g.moved&&!moved){g.lastY=g.y;return;}
+     g.moved=true;g.travel+=dy;
+     const unit=c.id==='landing-alt'?6:9,steps=Math.trunc(g.travel/unit);
+     if(steps){g.travel-=steps*unit;g.alt=adjust(g.alt,steps);}
+   }
+   function end(g,point,tap){
+     if(tap&&!g.moved&&point&&sample()!==null)adjust(sample(),point.shiftKey||point.clientX<g.box.left+g.box.width/2?-1:1);
+     finishRotary(g);
+   }
+   el.style.touchAction='none';el.tabIndex=0;
+   el.dataset.oh22NativeTouch='true';
+   el.title=c.label+' · Drag up or down, scroll, or tap the left / right half';
+   el.setAttribute('aria-label',el.title);
+   nativeRotaries.set(el,{begin,move,end});
+   el.addEventListener('pointerdown',e=>{
+     if(e.button!==0||e.isPrimary===false||!begin(e,e.pointerId,'pointer'))return;
+     e.stopPropagation();if(e.pointerType!=='touch')e.preventDefault();
+     try{el.setPointerCapture(e.pointerId)}catch(_){}
+   });
+   el.addEventListener('pointermove',e=>{
+     const g=rotaryGesture;if(g?.el!==el||g.source!=='pointer'||g.id!==e.pointerId)return;
+     e.preventDefault();e.stopPropagation();move(g,e);
+   });
+   for(const evt of ['pointerup','lostpointercapture','pointercancel'])el.addEventListener(evt,e=>{
+     const g=rotaryGesture;if(g?.el!==el||g.source!=='pointer'||g.id!==e.pointerId)return;
+     e.preventDefault();e.stopPropagation();end(g,e,evt==='pointerup');
+   });
+   el.addEventListener('click',e=>{
+     e.stopPropagation();e.preventDefault();
+     if(performance.now()>=suppressUntil&&e.detail===0&&!e.pointerType)adjust(sample(),e.shiftKey?-1:1);
+   });
+   el.addEventListener('contextmenu',e=>{e.stopPropagation();e.preventDefault();if(e.pointerType!=='touch')adjust(sample(),-1)});
+   el.addEventListener('wheel',e=>{
+     if(e.ctrlKey||!e.deltaY)return;
+     e.preventDefault();e.stopPropagation();adjust(sample(),Math.sign(-e.deltaY));
+   },{passive:false});
+   el.addEventListener('keydown',e=>{
+     const n={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];
+     if(n){e.stopPropagation();e.preventDefault();adjust(sample(),n)}
+   });
+ }
+ function dcInstall(){
+   layer.dir="ltr";
+   const style=root.createElement('style');
+   style.textContent=`
+   .oh22-pressure-controls[data-system="DCPCS"] [data-role="lamp"]{color:#67685d77;box-shadow:inset 0 0 6px #0009}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-role="lamp"].on{background:radial-gradient(ellipse,#6c3d20,#2c1b10);color:#ffc175;text-shadow:none}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-role="lamp"].green.on{background:radial-gradient(ellipse,#305748,#14261c);color:#95ffad}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-role="lamp"].on svg{filter:drop-shadow(0 0 2px currentColor)}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-pressure-digits{width:32%;height:5.35%;pointer-events:auto;cursor:ns-resize;user-select:none}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-pressure-digits svg{filter:drop-shadow(0 0 2px #ff98469c);pointer-events:none}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-role="actuator"]{filter:drop-shadow(2px 4px 3px #111a20a6);user-select:none;-webkit-touch-callout:none}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-dcpcs-altitude-knob>img{transform-origin:50% 50%;filter:sepia(.12) brightness(1.62) contrast(1.05)}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-control="press-mode"]>img{transform-origin:50% 41%;position:absolute;width:127%;height:127%;top:-2%;left:-13%;filter:sepia(.15) brightness(1.06)}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-pressure-actuator-spring{cursor:ew-resize!important}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-small-silver-face{width:154%;height:154%}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-detent-label-hotspot{touch-action:none}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-pressure-gauge{left:73.38%;top:27.5%;width:14.9%;height:auto;aspect-ratio:1;display:block;overflow:hidden;background:radial-gradient(ellipse at 30% 24%,#424c63,#10121a 70%);box-shadow:inset 0 0 6px #000}
+   .oh22-pressure-controls[data-system="DCPCS"] .dc-needle{transform-origin:80px 80px;transition:transform .23s linear;filter:drop-shadow(1px 2px 1px black)}
+   .oh22-pressure-controls[data-system="DCPCS"] [data-known="false"] .dc-needle{visibility:hidden}
+   .oh22-pressure-controls[data-system="DCPCS"] .oh22-cpcs-placard{position:absolute;left:5.95%;top:85.55%;width:88.1%;height:12.65%;transform:none;clip-path:none;border-radius:1%;background:#141719;pointer-events:none}
+   `;
+   layer.append(style,makePlacard());
+   for(const [id,xy] of Object.entries({'flight-alt':[.319,.375],'landing-alt':[.319,.674],'press-mode':[.717,.671],'manual-valve':[.722,.444]}))pos(controls.get(id),xy);
+   const cfg=model.config('DCPCS');
+   for(const d of cfg.displays){
+     const el=digits.get(d.id);
+     pos(el,[.319,d.id==='flight-display'?.213:.510]);
+     dcDisplay(el);dcTurn(el,cfg.controls.find(c=>c.key===d.field));
+   }
+   for(const el of detentHits){
+     const spring=el.dataset.detentFor==='manual-valve';
+     el.style.width=spring?'6.6%':'9.8%';el.style.height=spring?'14%':'4.5%';
+   }
+   dcGauge();
+ }
  function createActuator(c){
    const el=root.createElement('button');el.type='button';el.dataset.role='actuator';el.dataset.control=c.id;
    el.title=c.label+(c.kind==='altitude'?' — mouse wheel / left click: increase, shift/right click: decrease':' — click to next detent');
@@ -110,7 +301,7 @@
    const size=hotspot?11:model.config(system).controlFit[c.id]*100;
    el.dataset.fitSystem=system;
    if(c.visualFamily==='Small Silver')el.dataset.visualFamily='Small Silver';
-   const directTouch=c.kind==='altitude'||(system==='CPCS'&&['cabin-rate','press-mode','flight-ground'].includes(c.id));
+   const directTouch=c.kind==='altitude'||c.id==='press-mode'||(system==='CPCS'&&['cabin-rate','flight-ground'].includes(c.id));
    if(directTouch){
      el.dataset.oh22NativeTouch='true';
      el.style.touchAction='none'; // physical touch owner, including inline Safari fallback
@@ -160,7 +351,7 @@
      }
      if(c.kind==='altitude'){
        const before=model.readControl(system,c,received?.state);
-       if(!received||!Number.isFinite(before))return;
+       if(!received||!Number.isFinite(before)||(system==='DCPCS'&&received.state.input?.dcPowerAvailable!==true))return;
        let coarse=coarseOverride??(event?.altKey===true);
        if(coarseOverride===null&&c.coarseStep&&event&&event.type!=='keydown'&&Number.isFinite(event.clientX)&&
           (event.type!=='click'||event.detail>0)){
@@ -192,7 +383,7 @@
        // Native TouchEvents own real finger drags (including Safari/iPad)
        // at document capture, not the synthetic wheel or camera handlers.
        function begin(point,id,source){
-         if(!received||!el.isConnected)return false;
+         if(!received||!el.isConnected||(system==='DCPCS'&&c.kind==='altitude'&&received.state.input?.dcPowerAvailable!==true))return false;
          if(rotaryGesture){
            if(source!=='touch'||rotaryGesture.el!==el||rotaryGesture.source!=='pointer'||!rotaryGesture.finger)return false;
            finishRotary(rotaryGesture); // same finger's pointerdown precedes touchstart
@@ -208,6 +399,7 @@
          el.dataset.gestureActive='true';el.dataset.gestureSource=source;return true;
        }
        function move(g,point){
+         if(system==='DCPCS'&&c.kind==='altitude'&&received?.state.input?.dcPowerAvailable!==true)return;
          const totalX=point.clientX-g.x,totalY=point.clientY-g.y;
          let dx=point.clientX-g.lastX,dy=point.clientY-g.lastY;
          g.lastX=point.clientX;g.lastY=point.clientY;
@@ -255,7 +447,7 @@
        }
        nativeRotaries.set(el,{begin,move,end});
        el.addEventListener('pointerdown',e=>{
-         if(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button!==0)return;
+         if((!['touch','pen'].includes(e.pointerType)&&!(system==='DCPCS'&&e.pointerType==='mouse'))||e.isPrimary===false||e.button!==0)return;
          if(!begin(e,e.pointerId,'pointer'))return;
          // Actual touchstart can take over; do not suppress that input path.
          if(e.pointerType!=='touch')e.preventDefault();
@@ -277,12 +469,12 @@
        e.stopPropagation();
        if(performance.now()<suppressUntil&&e.detail!==0){e.preventDefault();return;}
        const r=el.getBoundingClientRect();
-       const left=system==='CPCS'&&(c.kind==='altitude'||['flight-ground','cabin-rate'].includes(c.id))&&e.detail>0&&e.clientX<r.left+r.width/2;
+       const left=(c.kind==='altitude'||c.id==='press-mode'&&system==='DCPCS'||system==='CPCS'&&['flight-ground','cabin-rate'].includes(c.id))&&e.detail>0&&e.clientX<r.left+r.width/2;
        step(e.shiftKey||left?-1:1,e);
      });
      el.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();step(-1,e)});
-     el.addEventListener('wheel',e=>{const delta=Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX;if(!delta)return;e.preventDefault();e.stopPropagation();step(delta>0?1:-1,e)},{passive:false});
-     el.addEventListener('keydown',e=>{if(['ArrowDown','ArrowRight','ArrowUp','ArrowLeft'].includes(e.key)){e.preventDefault();e.stopPropagation();step(['ArrowDown','ArrowRight'].includes(e.key)?1:-1,e)}});
+     el.addEventListener('wheel',e=>{if(system==='DCPCS'&&e.ctrlKey)return;const delta=Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX;if(!delta)return;e.preventDefault();e.stopPropagation();step(system==='DCPCS'?(delta>0?-1:1):(delta>0?1:-1),e)},{passive:false});
+     el.addEventListener('keydown',e=>{if(['ArrowDown','ArrowRight','ArrowUp','ArrowLeft'].includes(e.key)){e.preventDefault();e.stopPropagation();step((system==='DCPCS'?['ArrowUp','ArrowRight']:['ArrowDown','ArrowRight']).includes(e.key)?1:-1,e)}});
    }
    el.addEventListener('pointerdown',e=>e.stopPropagation());
    return el;
@@ -392,7 +584,8 @@
      if(activeSpring)return false;
      activeSpring={element:el,control:c,id,direction:dir};
      dispatch(c,dir);
-     holdTimer=setInterval(()=>sendCommand({type:'ADVANCE',ms:250}),250);
+     // Unified already advances its plant. A held switch must not add a second clock.
+     if(system==='CPCS'||parent===window)holdTimer=setInterval(()=>sendCommand({type:'ADVANCE',ms:250}),250);
      return true;
    };
    let origin=null;
@@ -405,6 +598,12 @@
    });
    el.addEventListener('pointermove',e=>{
      if(activeSpring?.element!==el||activeSpring.id!==e.pointerId||!origin)return;
+     if(system==='DCPCS'&&el.dataset.control==='manual-valve'){
+       const box=el.getBoundingClientRect(),dx=e.clientX-box.left-box.width/2;
+       if(Math.abs(e.clientY-origin[1])>Math.max(18,box.height*.8)){releaseSpring();return;}
+       if(Math.abs(dx)>box.width*.14){const next=dx<0?'CLOSE':'OPEN';if(next!==activeSpring.direction){activeSpring.direction=next;dispatch(c,next);}}
+       return;
+     }
      if(drag){
        const box=el.getBoundingClientRect();
        if(Math.abs(e.clientY-origin[1])>Math.max(18,box.height*.8)){releaseSpring();return;}
@@ -419,6 +618,17 @@
    };
    for(const event of ['pointerup','pointercancel','lostpointercapture','blur'])el.addEventListener(event,release);
    // Keyboard users may hold the printed label by holding Space/Enter.
+   if(system==='DCPCS'&&!el.dataset.detent){
+     el.setAttribute('aria-label','Manual valve · hold left to close or right to open');
+     el.title='Hold left for CLOSE or right for OPEN';
+     el.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
+     el.addEventListener('keydown',e=>{
+       if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+       e.preventDefault();e.stopPropagation();
+       if(!e.repeat)start(e.key==='ArrowLeft'?'CLOSE':'OPEN',e.key);
+     });
+     el.addEventListener('keyup',e=>{if(activeSpring?.id===e.key)release(e)});
+   }
    if(el.dataset.detent){
      el.addEventListener('keydown',e=>{if(![' ','Enter'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(!e.repeat)start(el.dataset.detent,'key');});
      el.addEventListener('keyup',e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();e.stopPropagation();release(e);}});
@@ -459,6 +669,8 @@
    if(rotaryGesture&&(rotaryGesture.source==='pointer'?rotaryGesture.id!==e.pointerId:e.isPrimary===false))finishRotary();
  },true);
  window.addEventListener('blur',()=>{labelGesture=null;releaseSpring();finishRotary();});
+ root.addEventListener('visibilitychange',()=>{if(root.hidden&&system==='DCPCS'){releaseSpring();finishRotary();}});
+ window.addEventListener('pagehide',()=>{if(system==='DCPCS'){releaseSpring();finishRotary();}});
  function installDetents(cfg){
    detentHits=[];
    for(const [controlId,positions] of [...Object.entries(cfg.detentLabels||{}),...Object.entries(cfg.springLabels||{})]){
@@ -482,6 +694,7 @@
    }
  }
  function createLamp(l){
+   if(system==='DCPCS')return dcLamp(l);
    const el=root.createElement('span');el.dataset.role='lamp';el.dataset.lamp=l.id;
    el.title=l.label+' · '+system+' logic';
    // Each photograph has its own physical lamp apertures.  Use measured
@@ -563,6 +776,7 @@
      }
      gauge.append(scale,pointer,pin);
    }
+   if(system==='DCPCS')dcInstall();
    layer.append(gauge);
    caption=root.createElement('output');caption.className='oh22-pressure-note';caption.textContent=system+' · waiting for selected engine';layer.append(caption);
    plate.append(layer);
@@ -613,7 +827,7 @@
    // engine's real fault/logic state.
    const lampTest=document.documentElement.classList.contains('cockpit-visual-test')||
      window.B737OverheadLights?.getState?.()?.lampTest===true;
-   for(const l of cfg.lamps){const n=lamps.get(l.id);if(!n)continue;const lit=lampTest||values[l.id];n.classList.toggle('on',lit);n.dataset.lit=String(lit);n.setAttribute('aria-label',l.label+' '+(lit?'ON':'OFF'));if(n.dataset.asset){const img=n.querySelector('img'),next=faceBase+system+'_'+l.id+'_'+(lit?'ON':'OFF')+'.svg';if(img&&img.src!==next)img.src=next;}}
+   for(const l of cfg.lamps){const n=lamps.get(l.id);if(!n)continue;const lit=(system!=='DCPCS'||state.input?.dcPowerAvailable===true)&&(lampTest||values[l.id]);n.classList.toggle('on',lit);n.dataset.lit=String(lit);n.setAttribute('aria-label',l.label+' '+(lit?'ON':'OFF'));if(n.dataset.asset){const img=n.querySelector('img'),next=faceBase+system+'_'+l.id+'_'+(lit?'ON':'OFF')+'.svg';if(img&&img.src!==next)img.src=next;}}
    for(const c of cfg.controls){
      const n=controls.get(c.id);if(!n)continue;
      const value=c.id==='cabin-rate'&&ratePreview&&performance.now()-ratePreview.at<900?ratePreview.value:model.readControl(system,c,state),label=n.querySelector('.oh22-control-value');
@@ -628,6 +842,10 @@
          (system==='DCPCS'&&c.id==='press-mode'?-45:-65)+(system==='DCPCS'&&c.id==='press-mode'?90:130)*(c.states.indexOf(value)/Math.max(1,c.states.length-1));
      }
      else if(c.kind==='spring')angle=value==='CLOSE'?-24:value==='OPEN'?24:0;
+     if(system==='DCPCS'){
+       if(c.id==='press-mode')angle={AUTO:-36,ALTN:0,MAN:36}[value]??0;
+       if(c.kind==='altitude')angle=Number(value)/c.step*15;
+     }
      if(system==='CPCS'&&cpcsParts[c.id]){
        paintCpcsFaces(n,c,value,cfg);
      }else if(c.visualFamily==='Small Silver'){
@@ -649,7 +867,7 @@
            el.setAttribute('aria-label',d.id.replace('-display','')+' altitude: '+(v===null?'unavailable':v+' ft'));
            Array.from(el.children).forEach((wheel,i)=>{wheel.textContent=shown[i];});
          }
-       }else el.textContent=v===null?'—':String(v);
+       }else dcPaintDigits(el,v,state.input?.dcPowerAvailable===true);
      }
    }
    if(gauge){
@@ -689,11 +907,7 @@
          percent===null?'Valve travel unknown — source not connected':
          'CPCS VALVE · estimated '+Math.round(percent*100)+'% open (trainer physics, not measured aircraft position)';
      }else{
-       const manual=output.operatingMode==='MAN';
-       gauge.dataset.known=String(physicalKnown||manual);
-       gauge.textContent=physicalKnown?Math.round(frac*100)+'%':manual?Math.round(output.manualValveFraction*100)+'%':'';
-       gauge.title=physicalKnown?'Training plant estimated outflow opening; not aircraft-measured':
-         manual?'Illustrative MAN motor stroke only':'Actual valve position unknown without a pressure plant';
+       dcPaintGauge(state,output,frac);
      }
    }
    for(const btn of detentHits){

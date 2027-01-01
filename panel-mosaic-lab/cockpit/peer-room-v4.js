@@ -108,10 +108,11 @@
    const data=initialView||await request('cockpit',{roomId,client:localClient});initialView=null;
    renderRoster(data);
    feed.dispatchEvent(new MessageEvent('roster',{data:JSON.stringify(data)}));
-   if(resuming||data.scenario?.active)feed.dispatchEvent(new MessageEvent('scenario',{data:JSON.stringify(data.scenario||{active:false})}));
+   if(resuming||data.scenario?.active||data.scenario?.fuelEpoch>0)feed.dispatchEvent(new MessageEvent('scenario',{data:JSON.stringify(data.scenario||{active:false})}));
    generation=data.scenario?.generation||0;lastFlight=0;
    feed.dispatchEvent(new MessageEvent('shared',{data:JSON.stringify(data.shared)}));
    if(data.flight){lastFlight=data.flight.flightSerial;feed.dispatchEvent(new MessageEvent('flight',{data:JSON.stringify(data.flight)}));}
+   if(data.fuelDisplay)feed.dispatchEvent(new MessageEvent('fuelDisplay',{data:JSON.stringify(data.fuelDisplay)}));
    const pending=backlog;backlog=[];opened=true;
    for(const [name,value] of pending){if(name==='command'&&value.sequence<=data.shared.sequence)continue;if(name==='flight'&&(value.generation!==generation||value.flightSerial<=lastFlight))continue;if(name==='roster')continue;if(name==='snapshot'&&value.sequence<=data.shared.sequence)continue;if(name==='shared'&&value.sequence<=data.shared.sequence)continue;if(name==='scenario'&&value.active&&value.generation<=(data.scenario?.generation||0))continue;feed.dispatchEvent(new MessageEvent(name,{data:JSON.stringify(value)}));}
    feed.readyState=1;recovering=false;retries=0;
@@ -232,7 +233,7 @@
   if(!active)return;
   if(msg.kind==='fmc'){receiveFmc(msg);return;}
   if(msg.kind==='response'){const p=waiting.get(msg.id);if(!p)return;waiting.delete(msg.id);clearTimeout(p.timer);if(msg.error)p.reject(Error(msg.error));else p.resolve(msg.body);}
-  else if(msg.kind==='event'&&['command','snapshot','shared','scenario','roster'].includes(msg.name))wire(msg.name,msg.value);
+  else if(msg.kind==='event'&&['command','snapshot','shared','scenario','roster','fuelDisplay'].includes(msg.name))wire(msg.name,msg.value);
   else if(msg.kind==='ended')shutdown('Host ended the session.');
  }
  function recover(reason){
@@ -305,3 +306,4 @@
  win.B737PrivateRoomJoinDiagnostics=()=>({release:build,transport,route:host?'host':route(control),recovering,active,joining,host,role,trace:trace.slice(),online:navigator.onLine,elapsedMs:attemptAt?Math.round(performance.now()-attemptAt):0,lastStatus:el('status').textContent});
  el('trace').onclick=()=>{const blob=new Blob([JSON.stringify(win.B737PrivateRoomJoinDiagnostics(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=doc.createElement('a');a.href=url;a.download='unified-private-room-join.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 })(window,document);
+

@@ -149,15 +149,6 @@ try{
   const gpu=win.B737GroundPowerHeader?.getState?.();
   return gpu?.onGround!==false;
  };
- // Ground service UI/command authority, distinct from the physical aircraft
- // electrical/aircraft systems. Require known on-ground and an engaged brake.
- const groundServiceAvailable=()=>{
-  if(win.B737UnifiedParkingBrakeV1?.getState?.()?.engaged!==true||!onGround())return false;
-  const flight=win.B737UnifiedFlightScenarioV1?.getState?.();
-  const gpu=win.B737GroundPowerHeader?.getState?.();
-  return flight?.airborne===false||gpu?.onGround===true;
- };
- let lastGroundServiceAvailable=null,groundServiceEpoch=0;
  const msg=(id,value,bad=false)=>{const el=$(id);if(el){el.textContent=value;el.dataset.error=String(bad);}};
  function element(tag,cls,text,parent){
   const node=doc.createElement(tag);
@@ -181,7 +172,7 @@ try{
   if(path==='#flightFuelService'){
    a.href='#flightFuelService';
    a.addEventListener('click',event=>{
-    event.preventDefault();if(!groundServiceAvailable())return;hideLabs();$('flightScenarioHeader')?.click();$('flightPhaseTab-aircraft')?.click();
+    event.preventDefault();hideLabs();$('flightScenarioHeader')?.click();$('flightPhaseTab-aircraft')?.click();
     const fold=doc.querySelector('#flightServices [data-service="fuel"]');
     if(fold){fold.open=true;fold.scrollIntoView?.({block:'nearest'});}
    });
@@ -405,7 +396,7 @@ try{
   const b=element('button','flight-service-button',text,parent);b.type='button';b.onclick=fn;return b;
  }
  function onGroundGuard(){
-  if(!groundServiceAvailable())throw Error('Ground services require the aircraft on ground with the parking brake set.');
+  if(!onGround())throw Error('Ground services are unavailable while airborne.');
  }
  function updateCart(){
   msg('flightAirStarterStatus','AIR STARTER · '+(services.airStarterAttached?'HOSE CONNECTED':'DISCONNECTED')+
@@ -430,7 +421,7 @@ try{
    start:typeof external==='boolean'?external:null};
  };
  const groundReady=(id,current)=>{
-  if(!groundServiceAvailable()||current===null)return false;
+  if(!onGround()||current===null)return false;
   const observedFlight=win.B737UnifiedFlightScenarioV1?.getState?.();
   const observedGpu=win.B737GroundPowerHeader?.getState?.();
   if(observedFlight?.airborne!==false&&observedGpu?.onGround!==true)return false;
@@ -442,34 +433,7 @@ try{
    typeof win.B737ISNCockpitV1?.engineTrainerAction==='function';
   return true;
  };
- // React synchronously to an actual brake release; queued connections and
- // delayed quantity edits may not resume after a release/re-engage cycle.
- // Stop fuel immediately with no run-on; do not silently close doors or
- // remove a real attached GPU/air cart or change unrelated aircraft systems.
- function syncGroundAccess(){
-  const available=groundServiceAvailable(),host=$('flightServices');
-  if(available!==lastGroundServiceAvailable){
-   lastGroundServiceAvailable=available;groundServiceEpoch++;
-   if(!available){
-    groundPending.clear();
-    if(host)for(const fold of host.children){if(fold.tagName?.toUpperCase()==='DETAILS')fold.open=false;}
-    const work=services.fuelRunning||fuelTimer!==null||fuelAnyOpen()||fuelHasRunOn();
-    const qty=getQty();
-    tankKeys.forEach(t=>{
-     services.valves[t]=false;
-     const field=$('flightFuelQuick_'+t);
-     if(field){field.dataset.editing='no';field.value=Number.isFinite(qty?.[t])?String(Math.round(qty[t])):'';}
-    });
-    services.fuelTest=false;services.fuelAuxPower=false;services.lampTest=null;
-    if(work){updateFuelValveControls();stopFuel('Parking brake released · fuel service stopped.');}
-    else drawFuelPanel();
-   }
-  }
-  if(host){host.hidden=!available;host.inert=!available;}
-  return available;
- }
  function renderGroundButtons(){
-  syncGroundAccess();
   const state=cartState();
   if(typeof state.start==='boolean'){services.airStarterAttached=state.start;services.airStarterFlow=state.start;}
   for(const [id,b] of groundButtons){
@@ -485,7 +449,7 @@ try{
   }
   for(const tank of tankKeys){
    const field=$('flightFuelQuick_'+tank);
-   if(field)field.disabled=!groundServiceAvailable()||!getQty();
+   if(field)field.disabled=!onGround()||!getQty();
   }
  }
  function dispatchGroundService(id,connect){
@@ -521,15 +485,13 @@ try{
   }
  }
  function toggleService(id){
-  const current=cartState()[id];if(!syncGroundAccess()||groundPending.has(id)||!groundReady(id,current))return;
+  const current=cartState()[id];if(groundPending.has(id)||!groundReady(id,current))return;
   const pending={connect:!current};groundPending.set(id,pending);
   msg('flightServicesMessage','');renderGroundButtons();
   // Animate before commanding the real shared owner. The final state is
   // projected exclusively from its read-back, never the clicked button.
   win.setTimeout(()=>{
-   if(groundPending.get(id)!==pending||!groundServiceAvailable())return;
    const finish=error=>{
-    if(groundPending.get(id)!==pending)return;
     groundPending.delete(id);
     if(error)msg('flightServicesMessage',String(error.message||error),true);
     renderGroundButtons();
@@ -538,7 +500,6 @@ try{
     if(cartState()[id]!==pending.connect)dispatchGroundService(id,pending.connect);
     let tries=0;
     const confirm=()=>{
-     if(groundPending.get(id)!==pending||!groundServiceAvailable())return;
      if(cartState()[id]===pending.connect)return finish();
      if(++tries>=40)return finish(Error(groundButtons.get(id)?.dataset.serviceLabel+' request not accepted.'));
      win.setTimeout(confirm,100);
@@ -550,7 +511,7 @@ try{
  // Expose the existing owner to cockpit EFB surfaces; no second fuel model,
  // connection state, timeout or dispatch path. This is trainer-only.
  function groundServiceView(){
-  const available=syncGroundAccess(),actual=cartState(),qty=getQty();
+  const actual=cartState(),qty=getQty();
   const carts=Object.fromEntries(Object.keys(actual).map(id=>{
    const pending=groundPending.get(id),connected=actual[id];
    return [id,{connected,phase:pending?(pending.connect?'connecting':'disconnecting'):connected===true?'connected':'disconnected',enabled:!pending&&groundReady(id,connected)}];
@@ -559,7 +520,7 @@ try{
   const observedFlight=win.B737UnifiedFlightScenarioV1?.getState?.();
   const observedGpu=win.B737GroundPowerHeader?.getState?.();
   const groundKnown=observedFlight?.airborne===false||observedGpu?.onGround===true;
-  return {available,carts,fuelEnabled:available&&groundKnown&&!!qty,
+  return {carts,fuelEnabled:groundKnown&&onGround()&&!!qty,
    tanks:Object.fromEntries(tankKeys.map(id=>[id,{quantityKg:Number.isFinite(qty?.[id])?qty[id]:null,capacityKg:capacity(id)}])),
    error:groundNotice?.dataset.error==='true'?groundNotice.textContent:'',
    fuelError:fuelNotice?.dataset.error==='true'?fuelNotice.textContent:''};
@@ -601,8 +562,8 @@ try{
   actionDock(efisDock,'unifiedEfisHeader','OPEN EFIS CONTROL PANEL');
   actionDock(efisDock,'unifiedEfisOpen','EFIS CONTROL PRESETS');
   updateCart();renderGroundButtons();
-  const refresh=()=>{syncGroundAccess();if(dialog.open)renderGroundButtons();};
-  for(const event of ['b737:electrical-owner-ready','b737:electrical-network','b737:ground-services-change','b737:electrical-distribution-changed','b737:parking-brake-state','b737:flight-scenario-loaded'])win.addEventListener(event,refresh);
+  const refresh=()=>{if(dialog.open)renderGroundButtons();};
+  for(const event of ['b737:electrical-owner-ready','b737:electrical-network','b737:ground-services-change','b737:electrical-distribution-changed'])win.addEventListener(event,refresh);
   dialog.addEventListener('flight-phase-tab',refresh);
   $('flightScenarioHeader')?.addEventListener('click',()=>win.setTimeout(refresh,0));
   win.setInterval(refresh,500);
@@ -743,7 +704,7 @@ try{
   return cfg.batterySwitch===true&&(ac||battery);
  }
  function valvePowered(){
-  return groundServiceAvailable()&&services.fuelDoorOpen&&(services.fuelAuxPower||!services.fuelDoorFault)&&fuelingSupply();
+  return onGround()&&services.fuelDoorOpen&&(services.fuelAuxPower||!services.fuelDoorFault)&&fuelingSupply();
  }
  // F6 FUEL PANEL IND is a local station indication breaker, not another
  // fuel actuator or the main cockpit's fuel quantity supply. MRG CL p319:
@@ -752,7 +713,6 @@ try{
   return stationPower&&win.B737UnifiedCB?.available?.('fuel.panelIndication')!==false;
  }
  function openFuelService(){
-  if(!groundServiceAvailable())return;
   if(!services.fuelDoorInitialized&&onGround()){
    services.fuelDoorInitialized=true;
    services.fuelDoorOpen=true;
@@ -764,7 +724,7 @@ try{
   const node=$('flightFuelPowerState');if(!node)return;
   node.dataset.powered=String(powered);
   if(powered){node.textContent='P15 POWER ON';return;}
-  if(!groundServiceAvailable()){node.textContent='P15 UNAVAILABLE · PARKING BRAKE REQUIRED';return;}
+  if(!onGround()){node.textContent='P15 UNAVAILABLE · GROUND SERVICE ONLY';return;}
   const reason=!services.fuelDoorOpen?'DOOR CLOSED':services.fuelDoorFault?'DOOR SWITCH FAILURE':'NO ELECTRICAL SUPPLY';
   const quantities=q?tankKeys.filter(tank=>Number.isFinite(q[tank]))
    .map(tank=>tankLabels[tank]+' '+Math.round(q[tank])+' KG').join(' · '):'';
@@ -908,7 +868,6 @@ try{
   updateFuelValveControls();drawFuelPanel();
  }
  function fuelPanelHit(x,y){
-  if(!groundServiceAvailable())return;
   // The actual metal toggles on the photo, not the quantity windows.
   if(y>=116&&y<=225){
    for(const part of p15TankCoords){
@@ -936,7 +895,6 @@ try{
   // In the instructor service the physical valve switches, not a START
   // button, own the transfer state. One 250-ms timer advances all tanks.
   try{
-   if(!groundServiceAvailable())throw Error('Fuel service requires the aircraft on ground with the parking brake set.');
    if(!onGround())throw Error('Refueling cannot continue airborne.');
    const ecu=win.B737ISNCockpitV1;
    if(!ecu?.fuelTrainerAction||!ecu?.getFuelSystem)throw Error('ATA28 live ECU is unavailable.');
@@ -1031,10 +989,10 @@ try{
    const current=getQty()?.[tank];
    field.value=Number.isFinite(current)?String(Math.round(current)):'';
    field.dataset.initialized=Number.isFinite(current)?'yes':'no';
-   let debounceId=null,editEpoch=null;
-   const commit=()=>{if(debounceId!==null)win.clearTimeout(debounceId);debounceId=null;if(groundServiceAvailable()&&(editEpoch===null||editEpoch===groundServiceEpoch))applyQuickFill(tank);field.dataset.editing='no';editEpoch=null;};
+   let debounceId=null;
+   const commit=()=>{if(debounceId!==null)win.clearTimeout(debounceId);debounceId=null;applyQuickFill(tank);field.dataset.editing='no';};
    field.addEventListener('input',()=>{
-    field.dataset.editing='yes';editEpoch=groundServiceEpoch;
+    field.dataset.editing='yes';
     if(debounceId!==null)win.clearTimeout(debounceId);
     if(field.value.trim()!=='')debounceId=win.setTimeout(commit,550);
    });
@@ -1042,7 +1000,6 @@ try{
    field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();commit();field.blur?.();}});
   });
   modeSelect.addEventListener('change',()=>{
-   if(!groundServiceAvailable()){modeSelect.value=services.fuelMode;return;}
    if(fuelAnyOpen()||fuelHasRunOn()){
     modeSelect.value=services.fuelMode;
     fuelMessage('Close valves and allow closure run-on to finish before changing REFUEL / DEFUEL.',true);
@@ -1065,7 +1022,7 @@ try{
    catch(e){fuelMessage(e.message,true);}
   });
   serviceButton(actions,'SIMULATE DOOR POWER FAILURE',()=>{
-   if(!groundServiceAvailable())return;
+   if(!onGround())return;
    services.fuelDoorInitialized=true;services.fuelDoorOpen=true;services.fuelDoorFault=true;
    stopFuel('Door switch failure · momentary AUX bypass requires a live supply.');msg('flightFuelStatus',fuelStatus,true);
   });
@@ -1074,7 +1031,6 @@ try{
    stopFuel('Instructor emergency abort · all flow stopped immediately (no normal valve closure run-on).');
   });
   serviceButton(actions,'CLOSE REFUEL DOOR',()=>{
-   if(!groundServiceAvailable())return;
    if(fuelAnyOpen()||fuelHasRunOn()){
     fuelMessage('Close all valves and wait for residual flow before closing the refuel door.',true);return;
    }
@@ -1142,7 +1098,6 @@ try{
   isConditionedAirAvailable:()=>onGround()&&services.conditionedAirAttached&&services.conditionedAirOn,
   stopFuel:()=>stopFuel('Fuel transfer stopped by instructor.'),
   serviceView:groundServiceView,
-  available:groundServiceAvailable,
   toggleService:id=>{if(['gpu','condition','start'].includes(id))toggleService(id);},
   setTankQuantity:(id,quantity)=>{
    if(!groundServiceView().fuelEnabled||!tankKeys.includes(id))return false;

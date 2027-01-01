@@ -5,6 +5,13 @@
   const welcome = by('unifiedWelcome');
   const stage = doc.documentElement.dataset;
   if (stage.unifiedWelcome !== 'active') return;
+  const labQuery=new URLSearchParams(win.location.search),labId=labQuery.get('systemLab');
+  const directRequested=win.parent===win&&!labQuery.has('crewRoom')&&!labQuery.has('lab')&&/^(?:ch(?:0[1-9]|1[0-5])|apu|engine)$/.test(labId||'');
+  // Welcome loads asynchronously, while the profile table is deferred. Resolve it at launch, not script evaluation.
+  const directProfile=()=>{const p=win.B737NativeLabProfilesV1;return directRequested&&p&&Object.prototype.hasOwnProperty.call(p,labId)?(win.B737NativeLabResolveV2?.(labId,new URLSearchParams(win.location.search).get('exercise'))||p[labId]):null;};
+  let labAutoQueued=false;
+  if(!directRequested&&stage.nativeLabRequest)delete stage.nativeLabRequest;
+
 
   const introTitle = welcome.querySelector('.welcome-brand');
   const progress = by('unifiedWelcomeStatus');
@@ -31,7 +38,7 @@
   }
   // Give the already-earned 100% a paint before revealing the next screen.
   const afterPaint = callback => win.requestAnimationFrame(() => win.requestAnimationFrame(callback));
-  let finishingSetup = false,finishingEntry = false;
+  let finishingSetup = false,finishingEntry = false,p8WaitAt=null,p8AttemptAt=0;
   const start = by('unifiedWelcomeStart');
   const retry = by('unifiedWelcomeRetry');
   const error = by('unifiedWelcomeError');
@@ -56,6 +63,7 @@
   let currentLabel = '';
   let readySince = null;
   let scenarioStarted = false;
+  let sharedWelcomeOwnerLaunch=false;
   let scenarioStartedAt = null;
   let directorPaintBaseline = null;
   let latestReadiness = null;
@@ -86,7 +94,26 @@
     performance.mark('b737:welcome-' + name);
   }
 
-  function imagesReady(scope, selector, count = 1) {
+  const touchBoot=/Android/i.test(win.navigator?.userAgent||'')&&win.matchMedia?.('(pointer: coarse) and (hover: none)').matches===true;
+  const sharedAndroidBoot=()=>touchBoot&&new URLSearchParams(win.location.search).has('crewRoom');
+  const brokenImages=new WeakMap();
+  const imageRetryDelays=[1200,2400,4800];
+  function retryBrokenImage(image){
+    // Only retry a genuinely failed, authorized same-origin image. A request
+    // already loading, a missing source or a foreign asset is not retried.
+    if(!image.complete||image.naturalWidth)return;
+    const src=image.currentSrc||image.src;if(!src)return;
+    let target;try{target=new URL(src,doc.baseURI);}catch{return;}
+    if(target.origin!==win.location.origin||!['http:','https:'].includes(target.protocol))return;
+    const now=performance.now();let r=brokenImages.get(image);
+    if(!r||r.src!==src){r={src,attempts:0,at:now+imageRetryDelays[0]};brokenImages.set(image,r);}
+    if(r.attempts>=imageRetryDelays.length||now<r.at)return;
+    r.attempts++;r.at=now+(imageRetryDelays[r.attempts]??4800);
+    // Reassign the exact URL; do not generate a cache-bypass key or alter a
+    // signed asset path. The native readiness gate stays false on failure.
+    if(image.complete&&!image.naturalWidth&&(image.currentSrc||image.src)===src)image.src=target.href;
+  }
+  function nativeImagesReady(scope, selector, count = 1) {
     const images = [...(scope?.querySelectorAll(selector) || [])];
     const readiness = images.map(image => {
       if (!image.complete || !image.naturalWidth) return false;
@@ -103,6 +130,67 @@
       return state.ready;
     });
     return images.length >= count && readiness.every(Boolean);
+  }
+
+  function imagesReady(scope, selector, count = 1) {
+    if(!sharedAndroidBoot())return nativeImagesReady(scope,selector,count);
+    const images = [...(scope?.querySelectorAll(selector) || [])];
+    const readiness = images.map(image => {
+      if (!image.complete || !image.naturalWidth) {
+        decoded.delete(image);
+        if(sharedAndroidBoot())retryBrokenImage(image);
+        return false;
+      }
+      const src = image.currentSrc || image.src;
+      if(!src)return false;
+      brokenImages.delete(image);
+      const now=performance.now();
+      let state=decoded.get(image);
+      if(state?.src!==src||!Number.isFinite(state.seenAt)){
+        state={src,ready:false,seenAt:now,loading:false,retryAt:0};
+        decoded.set(image,state);
+        decodeFailures.delete(image);
+      }
+      if(sharedAndroidBoot() || typeof image.decode!=='function'){
+        // A stable loaded source is an actual browser resource, not a
+        // fabricated readiness flag or a replacement for a missing image.
+        state.ready=now-state.seenAt>=150;
+        return state.ready;
+      }
+      if(!state.ready&&!state.loading&&now>=state.retryAt){
+        state.loading=true;
+        Promise.resolve().then(()=>image.decode()).then(()=>{
+          if(decoded.get(image)!==state)return;
+          state.ready=true;state.loading=false;decodeFailures.delete(image);
+        },()=>{
+          if(decoded.get(image)!==state)return;
+          state.ready=false;state.loading=false;state.retryAt=performance.now()+800;
+          decodeFailures.set(image,src);
+        });
+      }
+      return state.ready;
+    });
+    return images.length >= count && readiness.every(Boolean);
+  }
+
+  const cduBootRetry=new WeakMap();
+  function recoverSharedAndroidCdu(now){
+    if(!sharedAndroidBoot()||!startRequested||welcome.hidden||stage.unifiedWelcome==='entered')return;
+    for(const seat of ['CAPT','FO']){
+      const frame=by('cduFrame'+seat);
+      if(!frame||doc.querySelector('.cdu-station[data-seat="'+seat+'"].ready'))continue;
+      try{
+        const child=frame.contentDocument;
+        if(!child||child.readyState!=='complete'||!child.getElementById('cdu-stage'))continue;
+        const target=new URL(frame.src,doc.baseURI);
+        if(target.origin!==win.location.origin)continue;
+        let attempt=cduBootRetry.get(frame);
+        if(!attempt){attempt={at:now,tries:0};cduBootRetry.set(frame,attempt);}
+        if(attempt.tries>=2||now-attempt.at<12000)continue;
+        attempt.tries++;attempt.at=now;
+        frame.contentWindow.location.reload();
+      }catch(_){ /* Preserve the native readiness gate. */ }
+    }
   }
 
   function relocate(node, target) {
@@ -223,7 +311,7 @@
     const selectedSubtype=id=>currentScenario()===id?by('welcomeFailure_'+id)?.querySelector('input:checked')?.value||null:null;
     selectedCruiseType=()=>selectedSubtype('ENGINE_FAILURE_CRUISE');
     selectedStartType=()=>selectedSubtype('ABNORMAL_ENGINE_START');
-    pendingEngineScenario = () => currentScenario()!=='NONE'&&!((selectedV1Type()||selectedFinalType()||selectedRapidType()||selectedGroundFireType()||selectedCruiseType()||selectedStartType())&&!new URLSearchParams(win.location.search).has('crewRoom'));
+    pendingEngineScenario = () => currentScenario()!=='NONE'&&!((selectedV1Type()||selectedFinalType()||selectedRapidType()||selectedGroundFireType()||selectedCruiseType()||selectedStartType()));
     let enforceV1Ground=()=>{};
     const syncEngineScenario = () => {
       const selected = scenarios.querySelector('input[name="welcomeScenario"]:checked')?.value;
@@ -316,6 +404,7 @@
     start.textContent='START';
     setup = true;
     mark('settings-ready');
+
     // The title is not an interactive control; do not focus it.
   }
 
@@ -339,13 +428,18 @@
     const quadrant = doc.querySelector('#region-pedestal [data-piece="throttle-quadrant"]');
     const throttle = imagesReady(quadrant, ':scope > img') &&
       win.B737ThrottlePositions?.mounted() && imagesReady(quadrant, '.throttle-state-sprite', 2);
+    const oh21Status=by('overheadFrame')?.contentWindow?.B737OH21OwnerPhotoV1?.status?.();
+    const expectedOH21=profile?.aircraftFamily==='B737-400'?'OH21_400':'OH21_300500';
+    const oh21Ready=oh21Status?.active===expectedOH21&&oh21Status.loaded===true;
     const installedOverhead =
+      oh21Ready &&
       (profile?.pressurization !== 'DCPCS' || imagesReady(overhead, '.dcpcs-owner-oh22-background > img')) &&
       (profile?.aircraftFamily !== 'B737-400' || imagesReady(overhead, '.b737-400-owner-oh20-background > img'));
     const forwardPieces = pieces.filter(piece => piece.dataset.key !== 'UPPER');
     const forwardPhotos = forwardPieces.map(piece => imagesReady(piece, '.atlas-photo'));
     stage.unifiedForwardPending=forwardPieces.filter((_,index)=>!forwardPhotos[index]).map(piece=>piece.dataset.key||'?').join(',');
-    if(!installedOverhead)stage.unifiedForwardPending+=(stage.unifiedForwardPending?',':'')+'profile-specific overhead';
+    if(!oh21Ready)stage.unifiedForwardPending+=(stage.unifiedForwardPending?',':'')+'OH21 approved air-system face';
+    if(!installedOverhead&&oh21Ready)stage.unifiedForwardPending+=(stage.unifiedForwardPending?',':'')+'profile-specific overhead';
     if(forwardPieces.length<18)stage.unifiedForwardPending+=(stage.unifiedForwardPending?',':'')+'atlas pieces '+forwardPieces.length+'/18';
     const forward = forwardPieces.length >= 18 && installedOverhead && forwardPhotos.every(Boolean);
     const aft = imagesReady(atlas, '[data-key="UPPER"] .atlas-photo');
@@ -371,16 +465,122 @@
   }
 
   function preparationFailed(message){
+    delete win.B737CrewWelcomePreparingV1;
+    p8WaitAt=null;p8AttemptAt=0;
     win.B737PoweredGeneralPresetsV1?.stop();
     console.warn('Welcome preparation failed',message);error.textContent=String(message||'Cockpit preparation failed').slice(0,400);error.hidden=false;retry.hidden=false;scenarioStarted=false;startRequested=false;
     start.disabled=pendingEngineScenario();start.textContent='START';
+  }
+  // A full Unified cockpit is not ready until the real P8 owner and decoded
+  // graphics are available AND its actual final hit-target verification passed.
+  // Mount with the exact normal entry visibility for one synchronous task,
+  // then restore welcome before a browser frame can paint. No fake hit tests,
+  // no new owner/room/scenario and no changes to relocated setup controls.
+  function prepareP8Entry(now){
+    const mount=win.B737P8NativeMountV1;
+    if(p8WaitAt===null)p8WaitAt=now;
+    let fault=null;
+    const mounted=mount?.diagnostics?.().ready===true;
+    if(mount?.prepare?.()===true){
+      if(mounted){if(mount.visualReady?.()===true){p8WaitAt=null;return true;}}
+      else if(now-p8AttemptAt>=750){
+        p8AttemptAt=now;
+        const oldWelcome=stage.unifiedWelcome,oldBoot=stage.unifiedBootLoading,
+          oldHidden=welcome.hidden,oldInert=cockpit.map(node=>node.inert);
+        try{
+          cockpit.forEach(node=>{node.inert=false;});stage.unifiedWelcome='entered';
+          stage.unifiedBootLoading='false';welcome.hidden=true;
+          if(mount.install()===true&&mount.diagnostics?.().ready===true&&mount.visualReady?.()===true){p8WaitAt=null;return true;}
+          fault=mount.diagnostics?.().last;
+        }catch(e){fault=String(e?.message||e);}
+        finally{
+          stage.unifiedWelcome=oldWelcome;if(oldBoot===undefined)delete stage.unifiedBootLoading;else stage.unifiedBootLoading=oldBoot;
+          welcome.hidden=oldHidden;cockpit.forEach((node,i)=>{node.inert=oldInert[i];});
+        }
+      }
+    }
+    if(now-p8WaitAt>=15000){
+      const d=mount?.diagnostics?.();
+      preparationFailed('P8 panel preparation timed out: '+(fault||d?.last||(d?.imageError?'image download failed':d?.imagesReady?'native owner not ready':'images not decoded'))+'. Retry startup.');
+    }
+    return false;
+  }
+  function captureWelcomeScenario(){requestedV1Type=selectedV1Type();requestedFinalType=selectedFinalType();requestedRapidType=selectedRapidType();requestedGroundFireType=selectedGroundFireType();requestedCruiseType=selectedCruiseType();requestedStartType=selectedStartType();}
+  // The public Workshop still uses the original authenticated PeerJS room.
+  // Its actual diagnostics, not the URL or a fabricated owner/checkpoint,
+  // establish connection readiness. Never use this compatibility branch in
+  // the same-origin protected production relay.
+  function legacyRelease(){
+    const v=win.B737StandaloneRelease;
+    return v?.mode==='GITHUB_ONLY'&&v?.privateRoom==='P2P_ROOM_V4';
+  }
+  function legacyRoomContext(){
+    if(!legacyRelease())return null;
+    const room=new URLSearchParams(win.location.search).get('crewRoom');
+    const peer=win.B737PeerRoomV2?.diagnostics?.();
+    if(!/^[A-Za-z0-9_-]{32}$/.test(room||'')||peer?.roomId!==room||peer.active!==true||peer.recovering!==false||
+      typeof peer.host!=='boolean'||!peer.client||!peer.role||
+      !peer.joinTrace?.some(e=>e.phase==='shared state received'))return null;
+    const report=win.B737CrewDiagnosticsV1?.report?.();
+    if(!report||report.online!==true||report.role!==peer.role||!report.controller)return null;
+    return {peer,report,online:true,host:peer.host&&peer.client===report.controller};
+  }
+  function sharedAuthority(){
+    return win.B737CrewAuthorityV1?.context?.()||legacyRoomContext();
+  }
+  function sharedHost(){
+    const authority=win.B737CrewAuthorityV1;
+    return authority?.isHost ? authority.isHost()===true : legacyRoomContext()?.host===true;
+  }
+  function crewScenarioApplied(){
+    const gate=win.B737CrewScenarioReadyV1;
+    if(typeof gate?.isApplied==='function')return gate.isApplied()===true;
+    const legacy=legacyRoomContext(),scenario=gate?.getState?.();
+    if(!legacy||!scenario?.active||!Number.isSafeInteger(scenario.generation)||
+      scenario.generation!==legacy.report.scenarioGeneration||
+      !Array.isArray(legacy.report.queued)||legacy.report.queued.some(e=>e.type==='loadFlight')||gate?.canStart?.()!==true)return false;
+    return win.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.active===true;
+  }
+  // The old public P2P transport has no native P8 checkpoint. In that exact
+  // mode the previous pedestal stays active; no P8 sync claim is made.
+  function legacyWithoutP8(){
+    return !!legacyRoomContext()&&!win.B737P8PeerPortV1&&
+      typeof win.B737CrewScenarioReadyV1?.hostP8Ready!=='function';
+  }
+  function latchSharedEntry(){
+    if(welcome.hidden||scenarioStarted||!new URLSearchParams(win.location.search).has('crewRoom'))return false;
+    startRequested=true;showBoot(true);start.disabled=true;error.hidden=true;
+    start.textContent='Synchronizing shared cockpit…';
+    return true;
+  }
+  function requestSynchronizedGuestEntry(){
+    if(startRequested||scenarioStarted||welcome.hidden||error.hidden===false)return false;
+    const room=new URLSearchParams(win.location.search).get('crewRoom');
+    if(!room)return false;
+    const legacy=legacyRoomContext(),peer=win.B737PeerRoomV2?.diagnostics?.();
+    const current=win.B737CrewAuthorityV1?.context?.();
+    const modernGuest=peer?.roomId===room&&peer.route==='same-origin WebSocket'&&
+      peer.connected===true&&current?.online===true&&current.client===peer.client&&
+      !!current.controller&&current.client!==current.controller&&!!current.role;
+    if(legacy?.peer.host!==false&&!modernGuest)return false;
+    return latchSharedEntry();
   }
   function beginFlight(now) {
     if(finishingEntry)return;
     // The full sample bank is not a flight readiness dependency.
     const shared = new URLSearchParams(win.location.search).has('crewRoom');
+    if(shared&&sharedAuthority()?.online!==true)return;
     if (!scenarioStarted) {
-      if (!shared && pendingEngineScenario()) {
+      const existing=shared&&win.B737CrewScenarioReadyV1?.getState?.();
+      const host=shared&&sharedHost();
+      // Rejoins/guests may only use the existing room scenario. A fresh host
+      // owns the same launch path as solo, including the relocated Welcome inputs.
+      sharedWelcomeOwnerLaunch=!!(host&&!existing?.active);
+      if(shared&&!sharedWelcomeOwnerLaunch){
+        if(!existing?.active||!crewScenarioApplied())return;
+      }
+      if(sharedWelcomeOwnerLaunch)captureWelcomeScenario();
+      if ((!shared||sharedWelcomeOwnerLaunch) && pendingEngineScenario()) {
         startRequested = false;
         start.disabled = true;
         start.textContent = 'START';
@@ -388,7 +588,12 @@
       }
       directorPaintBaseline = mainPaints();
       let loaded=false;
-      if(!shared){try{
+      if(!shared||sharedWelcomeOwnerLaunch){try{
+        if(sharedWelcomeOwnerLaunch){
+          win.B737CrewWelcomePreparingV1=true;
+          const selected=win.B737UnifiedScenarioSelectionV1;
+          win.B737CrewWelcomeLaunchV1=selected?.id&&selected.id!=='NONE'?selected.id+':'+selected.type:'NORMAL';
+        }
         if(requestedStartType){
           const flightOwner=win.B737UnifiedFlightScenarioV1;
           // The native launch owns the preset. Keep instrument telemetry alive
@@ -400,8 +605,10 @@
           if(!s||!win.B737PoweredGeneralPresetsV1?.applyCruise)throw Error('Cruise owner unavailable');
           win.B737PoweredGeneralPresetsV1.applyCruise(s);loaded=true;
         }else loaded=win.B737UnifiedFlightScenarioV1?.startFromSelection?.(null)===true;
-      }catch(e){if(requestedStartType||requestedCruiseType){preparationFailed(String(e.message||e));return;}console.warn(e);}}
-      if (!shared && !loaded) {
+      }catch(e){if(requestedStartType||requestedCruiseType||sharedWelcomeOwnerLaunch){preparationFailed(String(e.message||e));return;}console.warn(e);}
+      finally{delete win.B737CrewWelcomeLaunchV1;}}
+
+      if ((!shared||sharedWelcomeOwnerLaunch) && !loaded) {
         console.warn(by('flightScenarioStatus')?.textContent);error.textContent=(by('flightScenarioStatus')?.textContent||'Flight scenario initialization failed').slice(0,400);retry.hidden=false;
         error.hidden = false;
         startRequested = false;
@@ -416,7 +623,11 @@
       // FLT PHASE initialization. Wait for both EADIs to repaint.
       return;
     }
-    if (!shared) {
+    if(shared&&!crewScenarioApplied())return;
+    const legacyP8=shared&&legacyWithoutP8();
+    if(shared&&!sharedHost()&&!legacyP8&&!win.B737CrewScenarioReadyV1?.hostP8Ready?.())return;
+    if (!shared||sharedWelcomeOwnerLaunch) {
+      if(shared&&!sharedHost()){preparationFailed('Host changed during preparation. Rejoin the same session.');return;}
       const scenario = win.B737UnifiedFlightScenarioV1;
       const state = scenario?.getState?.();
       const active = scenario?.getDiagnostics?.()?.active === true;
@@ -435,6 +646,7 @@
         elapsedMs:now-scenarioStartedAt
       }) === true;
       if (!ready) return;
+      if(!legacyP8&&!prepareP8Entry(now))return;
       if(requestedStartType||requestedCruiseType){
         try{
           if(requestedStartType){powered.stop();win.B737WelcomeEngineStartV1.arm(win,requestedStartType,state,p);}
@@ -452,6 +664,7 @@
        catch(e){preparationFailed(String(e.message||e));return;}
       }
     }
+    if(shared&&!legacyP8&&!prepareP8Entry(now))return;
     finishingEntry=true;
     paintBoot(100);
     afterPaint(enterCockpit);
@@ -472,6 +685,7 @@
     for (const [node, anchor] of moved) anchor.replaceWith(node);
     cockpit.forEach(node => { node.inert = false; });
     stage.unifiedWelcome = 'entered';
+    delete win.B737CrewWelcomePreparingV1;
     showBoot(false);
     welcome.hidden = true;
     mark('entered');
@@ -535,6 +749,15 @@
    for(const node of pieces)img(node.dataset.key||'Overhead panel','.atlas-photo',node);
    if(pieces.length<18)add('Forward overhead',pieces.length+' of 18 atlas pieces mounted');
    const p=win.B737AircraftProfileStore?.get?.();
+   const oh21=by('overheadFrame')?.contentWindow?.B737OH21OwnerPhotoV1?.status?.();
+   const expectedOH21=p?.aircraftFamily==='B737-400'?'OH21_400':'OH21_300500';
+   if(!(oh21?.loaded&&oh21.active===expectedOH21)){
+    const diagnostic=oh21?.loading?'Loading and verifying approved photo':oh21?.failed?
+     (oh21.retryInMs===null?'Approved photo unavailable; reload to retry':
+      'Recovering approved photo ('+(oh21.lastFailure||'network error')+')'):
+     'Waiting for dedicated approved photo registration';
+    add('OH21 air systems',diagnostic);
+   }
    if(p?.pressurization==='DCPCS')img('OH22 DCPCS','.dcpcs-owner-oh22-background > img',roof);
    if(p?.aircraftFamily==='B737-400')img('OH20 737-400','.b737-400-owner-oh20-background > img',roof);
   }
@@ -649,8 +872,27 @@
     if(typeof win.requestIdleCallback==='function')win.requestIdleCallback(run);
     else win.setTimeout(run,750);
   }
+  function maybeAutoLaunchLab(){
+    const directLab=directProfile();
+    if(!directLab||!setup||labAutoQueued||startRequested||!error.hidden)return;
+    labAutoQueued=true;
+    win.queueMicrotask(()=>{
+      if(welcome.hidden||startRequested)return;
+      const ground=by('welcomeGroundState'),location=by('flightPreset'),airborne=directLab.preset==='FINAL_10',locationValue=airborne?'FINAL_10':'RUNWAY_READY';
+      if(!ground||!location||![...location.options].some(o=>o.value===locationValue)||(!airborne&&![...ground.options].some(o=>o.value===directLab.preset))){preparationFailed('Test Lab starting preset is unavailable. Reload the lab.');return;}
+      const equipment=directLab.scenario?.equipment;
+      if(equipment){try{const store=win.B737AircraftProfileStore;if(!store?.get||!store?.set)throw Error('Profile owner unavailable');if(store.get().pressurization!==equipment)store.set({pressurization:equipment});if(store.get().pressurization!==equipment)throw Error('Profile not applied');}catch(e){preparationFailed('Could not select the specified training equipment.');return;}}
+      location.value=locationValue;location.dispatchEvent(new Event('change',{bubbles:true}));
+      if(!airborne){ground.value=directLab.preset;ground.dispatchEvent(new Event('change',{bubbles:true}));}
+      start.click();
+      if(!startRequested)preparationFailed('Test Lab setup could not be validated. Reload the lab.');
+    });
+  }
   function refresh() {
+    requestSynchronizedGuestEntry();
+    win.B737P8NativeMountV1?.prepare?.();
     const now = performance.now();
+    recoverSharedAndroidCdu(now);
     const visual = panelReadiness();
     const {main, throttle, forward, aft, pedestal} = visual;
     const priorityReady = main && throttle && forward;
@@ -675,17 +917,18 @@
     } else readySince = null;
     const stable = readySince !== null && now - readySince >= STABLE_MS;
     if (main && !setup && win.B737UnifiedFlightScenarioV1 && by('flightAirport')?.value && by('flightRunway')?.value) showSetup();
+    maybeAutoLaunchLab();
     // ECU was previously blocked until even AFT/Pedestal photos decoded.
     // Release it as soon as MAIN + throttle + forward images are present,
     // then KEEP the welcome overlay until functional instruments/ECU pass.
     if (priorityReady) releaseSystems();
     if(gate?.canEnter===true&&setup&&!startRequested)prewarm();
-    if(startRequested&&scenarioStarted){
+    if(startRequested&&scenarioStarted&&(!new URLSearchParams(win.location.search).has('crewRoom')||sharedWelcomeOwnerLaunch)){
       const state=win.B737UnifiedFlightScenarioV1?.getState?.();
       const p=win.B737PoweredGeneralPresetsV1?.getStatus?.();
       if(p?.state===state?.preset&&p?.timedOut&&!p.coreReady){
         preparationFailed('Preset incomplete: '+p.missing.map(k=>k+(p.reasons?.[k]?': '+p.reasons[k]:'')).join(' | '));
-      }else if(now-scenarioStartedAt>40000&&(requestedRapidType||requestedCruiseType||requestedStartType||['READY_FOR_START','READY_FOR_TAKEOFF'].includes(state?.preset))){
+      }else if(now-scenarioStartedAt>(sharedWelcomeOwnerLaunch?120000:40000)&&(requestedRapidType||requestedCruiseType||requestedStartType||['READY_FOR_START','READY_FOR_TAKEOFF'].includes(state?.preset))){
         const keys=[...new Set([...(p?.missing||[]),...(p?.pending||[]),...(requestedStartType?(win.B737WelcomeEngineStartV1?.pending(win,state,p)??['ECU START OWNER']):[])])];
         preparationFailed('Cockpit preparation timed out: '+(keys.map(k=>k+(p.reasons?.[k]?': '+p.reasons[k]:'')).join(' | ')||'Readiness gate not satisfied'));
       }
@@ -697,7 +940,7 @@
     if(stage.unifiedBootLoading==='true'&&!finishingEntry){
       if(setup&&!startRequested&&!error.hidden){
         showBoot(false);
-      }else if(setup&&!startRequested&&stable){
+      }else if(setup&&!startRequested&&stable&&!directRequested){
         if(!finishingSetup){
           finishingSetup=true;
           paintBoot(100);
@@ -715,6 +958,7 @@
       return;
     }
     const rows = describe(win,doc,by,visual,full,startup,gate,setup,startRequested,scenarioStarted,mainPaints,directorPaintBaseline,readySince,panelComplete,decoded,decodeFailures);
+    if(directRequested&&!directProfile())rows.unshift('Test Lab profile: waiting for the selected practice profile');
     report(rows,now);
     if(rows.length&&now-lastProgressAt>=10000)stage.unifiedWelcomeBlocked=rows.join(' | ');else delete stage.unifiedWelcomeBlocked;
   }
@@ -726,14 +970,19 @@
     const controls = [...flight.querySelectorAll('input, select')];
     if (controls.some(node => !node.closest('[hidden]') && !node.reportValidity())) return;
     error.hidden = true;
-    requestedV1Type=selectedV1Type();requestedFinalType=selectedFinalType();requestedRapidType=selectedRapidType();requestedGroundFireType=selectedGroundFireType();requestedCruiseType=selectedCruiseType();requestedStartType=selectedStartType();
+    captureWelcomeScenario();
     startRequested = true;
     showBoot(true);
     start.disabled = true;
     start.textContent = 'START';
     refresh();
   });
-  win.addEventListener('b737:crew-enter',()=>{if(welcome.hidden||!new URLSearchParams(win.location.search).has('crewRoom'))return;startRequested=true;showBoot(true);start.disabled=true;error.hidden=true;start.textContent='Synchronizing shared cockpit…';refresh();});
+  win.addEventListener('b737:crew-enter',()=>{
+    if(legacyRelease()){
+      if(legacyRoomContext()?.peer.host!==false)return;
+    }
+    if(latchSharedEntry())refresh();
+  });
   retry.addEventListener('click', () => win.location.reload());
   mark('shown');
   const timer = win.setInterval(refresh, 220);

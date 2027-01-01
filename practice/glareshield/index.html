@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>737 Classic · Glareshield</title>
+<meta name="theme-color" content="#101316">
+<meta name="description" content="An interactive 737 Classic glareshield with two autopilot configurations, mode selectors, fire warning lights and system annunciators. For familiarization only.">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header><div class="wrap head">
+<div class="brand"><svg viewBox="0 0 84 36" width="62" aria-hidden="true" fill="currentColor"><path d="M1 12L2 11L35 16L37 13L41 11L41 1L43 0L44 11L48 13L50 16L82 11L83 12L51 20Q50 29 43 29Q35 29 34 20L1 12Z"/><path fill="#121619" d="M36 17L39 15H46L49 17L47 19H38Z"/><path d="M23 16v5h-3v-5m44 0v5h-3v-5"/><g stroke="currentColor" stroke-width="3.5" fill="none"><circle cx="21.5" cy="24" r="4.5"/><circle cx="62.5" cy="24" r="4.5"/></g></svg>
+<h1>737 Classic</h1><span>Glareshield</span></div>
+<nav>
+<button id="power" aria-pressed="true" title="Panel power" aria-label="Panel power" data-i="power"><span>Power</span></button>
+<i></i><button id="light" class="icon" title="Day and night lighting" aria-label="Day and night lighting" data-i="sun"></button>
+<button id="sound" class="icon" title="Sound on" aria-label="Sound on" data-i="vol"></button>
+<button class="icon" id="save" data-i="save" aria-label="Save panel image" title="Save panel image"></button>
+<button class="icon" id="help" data-i="help" title="How to use the panel" aria-label="Help"></button>
+<button class="icon" id="fullscreen" data-i="expand" title="Full screen" aria-label="Full screen"></button>
+</nav></div></header>
+<main class="wrap">
+<div class="line tools">
+<div class="section"><h2 id="mainTitle">Mode control panel</h2></div>
+<div id="model" class="seg">
+<button id="paddle" aria-pressed="true" data-i="paddle">Paddle</button>
+<button id="push" aria-pressed="false" data-i="push">Push button</button>
+</div>
+<div class="bar"></div>
+<button class="outline" id="view" data-i="full">Full glareshield</button>
+<div id="zoom"><button id="minus" class="icon" data-i="minus" title="Zoom out" aria-label="Zoom out"></button><button id="fit" title="Reset zoom">100%</button><button id="plus" class="icon" data-i="plus" title="Zoom in" aria-label="Zoom in"></button></div>
+<button class="icon" id="mfocus" data-i="focus" title="Expand MCP" aria-label="Expand MCP"></button>
+</div>
+<div class="plate"><canvas id="mcp" aria-label="Mode control panel" tabindex="0"></canvas></div>
+<div id="jumps"></div>
+<div id="sides">
+<section>
+<div class="line"><h2>Captain</h2><div class="bar"></div><span class="time" id="timeL"></span><button id="lfocus" class="icon" data-i="focus" title="Expand Captain's panel" aria-label="Expand Captain's panel"></button></div>
+<div class="plate"><canvas id="left" aria-label="Captain fire warning, master caution and system annunciators" tabindex="0"></canvas></div>
+</section>
+<section>
+<div class="line"><h2>First officer</h2><div class="bar"></div><span class="time" id="timeR"></span><button id="rfocus" class="icon" data-i="focus" title="Expand First Officer's panel" aria-label="Expand First Officer's panel"></button></div>
+<div class="plate"><canvas id="right" aria-label="First Officer fire warning, master caution and system annunciators" tabindex="0"></canvas></div>
+</section>
+</div>
+<div class="strip">
+<div class="status"><span id="dot"></span><output id="message" aria-live="polite">Panel ready</output></div>
+<div class="tests"><button id="lamp" data-i="lamp" aria-pressed="false">Lamp test</button>
+<div id="faultbox">
+<button id="faults" data-i="warn" aria-expanded="false"><span>Cautions</span><em id="count"></em><b data-i="up"></b></button>
+<aside id="menu" hidden>
+<div class="line"><h2>System cautions</h2><button id="clear">Clear all</button><button id="closemenu" class="icon" aria-label="Close" data-i="x"></button></div>
+<div id="lights"></div>
+</aside></div>
+<button id="fire" aria-pressed="false" data-i="fire">Fire test</button>
+<i></i><button id="reset" data-i="reset">Reset</button></div>
+</div>
+<footer><span data-i="drag">Drag or scroll to turn knobs</span><span data-i="tap">Tap a display to enter a value</span><span data-i="hand">Hold either annunciator for recall</span></footer>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="number"><form><div class="line"><h2 id="caption"></h2><button type="button" class="icon close" aria-label="Close" data-i="x"></button></div>
+<div class="entry"><button type="button" id="down" data-i="minus" aria-label="Decrease"></button><input id="num" autocomplete="off" aria-label="Selected value" inputmode="decimal"><button type="button" id="up" data-i="plus" aria-label="Increase"></button></div>
+<div class="line"><span id="limits"></span><button type="button" id="sign">+ / −</button><button class="apply">Set</button></div></form></dialog>
+<dialog id="guide"><div class="line"><h2>Panel guide</h2><button class="icon close" aria-label="Close guide" data-i="x"></button></div>
+<div lang="fa" dir="rtl">
+<p>برای چرخاندن ناب، انگشت را بالا و پایین بکشید یا از اسکرول ماوس استفاده کنید. برای تغییر یک پله، سمت راست یا چپ ناب را بزنید. برای ورود مستقیم عدد روی نمایشگر بزنید.</p>
+<p>حلقهٔ بیرونی <b>HEADING</b> زاویهٔ بانک را تنظیم می‌کند. برای تغییر نرخ عمودی، چرخ <b>V/S</b> را مطابق فلش‌ها به سمت بالا برای نزول و به سمت پایین برای صعود بکشید.</p>
+<p>در مدل <b>Paddle</b> روی محل <b>CMD</b>، <b>CWS</b> یا <b>OFF</b> هر اهرم بزنید یا آن را بکشید. در مدل <b>Push button</b> برای قطع هر دو کانال از نوار <b>DISENGAGE</b> استفاده کنید.</p>
+<p>از <b>Cautions</b> خطا را انتخاب کنید، <b>MASTER CAUTION</b> را بزنید و یکی از دو پنل شش‌تایی را نگه دارید. با رها کردن، هشدارهای فعال دوباره دیده می‌شوند. برای قطع زنگ <b>Fire test</b> یکی از چراغ‌های قرمز را فشار دهید.</p>
+<p>برای ذخیرهٔ تصویر، آیکون دانلود بالای صفحه را بزنید. در نمای اصلی تصویر MCP و در نمای <b>Full glareshield</b> تصویر کامل ذخیره می‌شود.</p>
+<p>برای بزرگ‌نمایی از دو انگشت استفاده کنید و برای جابه‌جایی، زمینهٔ پنل را بکشید. با دوبار زدن روی فضای خالی، قاب به اندازهٔ اولیه برمی‌گردد.</p>
+<small>نسخهٔ مستقل برای آشنایی با کنترل‌هاست. دینامیک پرواز، محاسبات FMC، دریافت سیگنال ناوبری و سامانه‌های واقعی هواپیما شبیه‌سازی نشده‌اند.</small></div></dialog>
+<script src="./draw.js"></script><script src="./app.js"></script>
+</body></html>

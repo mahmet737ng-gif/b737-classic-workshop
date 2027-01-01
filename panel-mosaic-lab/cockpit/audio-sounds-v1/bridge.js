@@ -12,7 +12,10 @@
  const status={error:null,prepared:false};let manifest=[];
  const live=()=>!disposed&&!suspendedPage&&(!doc.getElementById('unifiedWelcome')||doc.getElementById('unifiedWelcome').hidden);
  function mark(ok,error=null){status.prepared=ok;status.error=error;doc.documentElement.dataset.nonpropulsionAudio=ok?'ready':error?'degraded':'loading';}
- function assets(){return focus?manifest.filter(a=>a.id==='button'):manifest;}
+ // Owner request: mute only the moving flap motor, retain the recording
+ // and every lever click/settling sound, warning and physical control.
+ const muted=id=>id==='flap_motor';
+ function assets(){return manifest.filter(a=>!muted(a.id)&&(!focus||a.id==='button'));}
  function getManifest(){if(manifest.length)return Promise.resolve(true);if(manifestTask)return manifestTask;
   manifestTask=fetchBounded(new URL('manifest.json',base)).then(r=>{if(!r.ok)throw Error('audio manifest '+r.status);return r.json();}).then(m=>{manifest=m.assets;if(!Array.isArray(manifest)||!manifest.length)throw Error('audio manifest empty');player.register?.(assets());return true;}).catch(e=>{manifest=[];mark(false,String(e));return false;}).finally(()=>manifestTask=null);return manifestTask;}
  function prepare(){if(retryTask)return retryTask;retryTask=getManifest().then(ok=>ok&&player.prepare(assets())).then(ok=>{mark(!!ok,ok?null:'Audio bank incomplete; available recordings remain usable');return !!ok;}).catch(e=>{mark(false,String(e));return false;}).finally(()=>retryTask=null);return retryTask;}
@@ -26,7 +29,7 @@
  // never replay a stale click, and never turn an automatic warning/state event into a deferred click.
  let lastTrustedGesture=-Infinity, deferred=0;
  const maxLateMs=420;
- function play(id,gain,physicalButton=false,allowDeferred=true){if((focus&&!(physicalButton&&id==='button'))||!live())return false;
+ function play(id,gain,physicalButton=false,allowDeferred=true){if(muted(id))return false;if((focus&&!(physicalButton&&id==='button'))||!live())return false;
   const opts={gain:gain??.44};if(player.has(id)&&context.state==='running'){deferred++;return player.play(id,opts);}
   const recent=w.performance.now()-lastTrustedGesture<850;
   if(!allowDeferred||!recent)return false;
@@ -34,7 +37,7 @@
   const clip=player.has(id)?Promise.resolve(true):getManifest().then(ok=>ok&&player.ensure?.(id));
   Promise.all([clip,unlock()]).then(([ok,armed])=>{if(ok&&armed&&token===deferred&&live()&&w.performance.now()-started<=maxLateMs)player.play(id,opts);}).catch(()=>{});
   return true;}
- const loop=(id,key,gain)=>!focus&&live()&&player.has(id)&&context.state==='running'&&player.loop(id,key,gain);
+ const loop=(id,key,gain)=>!muted(id)&&!focus&&live()&&player.has(id)&&context.state==='running'&&player.loop(id,key,gain);
  const on=(event,fn)=>w.addEventListener(event,e=>fn(e.detail||{},e));
  const skip=d=>d.crewReplay===true||d.visualOnly===true||d.initial===true||/PRESET|SCENARIO|INITIAL|RESET|SYNC|RESTORE|AIRCRAFT_GENERAL_STATE|EXTERNAL|CREW_REPLAY/i.test(String(d.source||'')+' '+String(d.reason||'')+' '+String(d.method||'')+' '+String(d.origin||'')+' '+String(d.action||''));
  const guards=new Map();const seen=new WeakSet();
@@ -108,7 +111,8 @@
  on('b737:sixpack-acknowledge',d=>{if(!skip(d)&&local())play('button');});
  on('b737:landing-gear-command',d=>{if(!skip(d))play('switch_on');});
  on('b737:landing-gear-indications',d=>{if(d.transit===true)loop('gear_travel','gear_travel',.24);else if(d.transit===false)player.stop('gear_travel');});
- let actualFlap=null,flapMotorTimer=0;on('b737:trailing-flaps',d=>{if(!Number.isFinite(d.position))return;if(actualFlap!==null&&Math.abs(d.position-actualFlap)>.0001&&!skip(d)){loop('flap_motor','flap_motor',.22);w.clearTimeout(flapMotorTimer);flapMotorTimer=w.setTimeout(()=>player.stop('flap_motor'),300);}actualFlap=d.position;});
+ // No audio side effects on real flap-position events. Keep flight and mechanism owners unchanged.
+ player.stop('flap_motor');
  const tcasMap={'TRAFFIC TRAFFIC':'tcas_traffic','CLIMB CLIMB':'tcas_climb','DESCEND DESCEND':'tcas_descend','CLEAR OF CONFLICT':'tcas_clear'};
  function tcasClip(text){return tcasMap[String(text||'').toUpperCase().replace(/[^A-Z ]/g,' ').replace(/ +/g,' ').trim()]||null;}
  function cb(action){if(action==='PULL')return play('cb_pull');if(action==='PUSH')return play('cb_reset');return false;}
@@ -123,8 +127,8 @@
  on('b737:nonpropulsion-trim-stop',()=>{w.clearTimeout(trimTimer);trimEnd();});
  // The remaining sources require an explicit confirmed state-owner connection. No invented sensor thresholds.
  const contractActive=new Set();
- function activateContract(ids){const list=manifest.filter(a=>a.owner==='contract'&&ids.includes(a.id));return player.prepare(list,['contract']).then(()=>{for(const a of list)contractActive.add(a.id);return list.map(a=>a.id);});}
- function command(d){if(skip(d)||!contractActive.has(d.id))return false;const a=manifest.find(x=>x.id===d.id);if(!a)return false;if(a.mode==='loop'){if(d.active===false)return player.stop(d.id);if(d.active===true)return loop(d.id,d.id,d.gain??.25);return false;}return d.confirmed===true?play(d.id,d.gain):false;}
+ function activateContract(ids){const list=manifest.filter(a=>!muted(a.id)&&a.owner==='contract'&&ids.includes(a.id));return player.prepare(list,['contract']).then(()=>{for(const a of list)contractActive.add(a.id);return list.map(a=>a.id);});}
+ function command(d){if(muted(d.id)||skip(d)||!contractActive.has(d.id))return false;const a=manifest.find(x=>x.id===d.id);if(!a)return false;if(a.mode==='loop'){if(d.active===false)return player.stop(d.id);if(d.active===true)return loop(d.id,d.id,d.gain??.25);return false;}return d.confirmed===true?play(d.id,d.gain):false;}
  on('b737:nonpropulsion-audio',command);
  function resetTransient(){deferred++;lastTrustedGesture=-Infinity;lastControl=null;player.stopAll();}
  w.addEventListener('pagehide',e=>{suspendedPage=true;resetTransient();if(!e.persisted){disposed=true;for(const ac of inflight)ac.abort();mo.disconnect();context.close().catch(()=>{});}});

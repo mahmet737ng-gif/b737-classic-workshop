@@ -61,7 +61,7 @@
    }
    cover.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();state.cover(p.engine,!state.view(p.engine).open);render(p.engine);notify(p.engine,'cover');});
    push.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(state.press(p.engine)){persist();render(p.engine);notify(p.engine,'select');}});
-   unit.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();state.cover(p.engine,false);render(p.engine);cover.focus({preventScroll:true});}});
+   unit.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(state.view(p.engine).open){state.cover(p.engine,false);render(p.engine);notify(p.engine,'cover')}cover.focus({preventScroll:true});}});
    unit.append(shell,push,cover,hinge);atlas.append(unit);units.set(p.engine,unit);render(p.engine);
   }
   document.documentElement.classList.add('pmc-glass-mounted');
@@ -75,6 +75,12 @@
  });
  root.addEventListener('blur',()=>{lampTest=false;renderAll();});
  function boot(){mount();const atlas=document.getElementById('atlasAbsolute');if(atlas)new MutationObserver(()=>mount()).observe(atlas,{childList:true});}
- root.B737PMCGlassGuardV1=Object.freeze({version:model.version,getState:()=>model.sockets.map(p=>state.view(p.engine,lampTest||visualTest)),getBounds:engine=>model.bounds(engine)});
+ root.B737PMCGlassGuardV1=Object.freeze({version:model.version,getState:()=>model.sockets.map(p=>state.view(p.engine,lampTest||visualTest)),getBounds:engine=>model.bounds(engine),
+  crewCover:(engine,open)=>{
+   if(![1,2].includes(engine)||typeof open!=='boolean'||!units.has(engine))return false;
+   if(state.view(engine).open===open)return true;
+   if(!state.cover(engine,open))return false;
+   render(engine);return state.view(engine).open===open;
+  }});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })(window);

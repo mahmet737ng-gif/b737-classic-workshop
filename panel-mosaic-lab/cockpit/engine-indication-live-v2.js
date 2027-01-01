@@ -14,6 +14,56 @@
  let db=null,prior=null,current=null,lastTime=null,lastRaw=null,error=null,loadPromise=null;
  let mode='EIS',fuelMode='RATE',filterThreshold=null,fuelUsedExpiresAt=null,resetFuelPending=false;
  let fuelResetDueAt=null,fuelResetZeroUntil=null,fuelResetTransition=null;
+ // Candidate bridge: authenticated host transport owns room/epoch/sequence.
+ // No independent follower reset schedule or displayed fuel-used baseline.
+ let crewFuelFrame=null,crewFuelEpoch=null;
+ const crewFollower=()=>window.B737FuelCrewTransportV1?.isFollower?.()===true;
+ const fuelPair=o=>o&&['engine1','engine2'].every(id=>numeric(o[id])&&o[id]>=0&&o[id]<=1e8);
+ function crewFuelState(){
+  if(crewFollower()||!current||!numeric(lastTime)||!fuelPair(current.fuelUsedKg)||!fuelPair(current.fuelLedgerBurnedKg))return null;
+  const digital={},valid={};
+  for(const id of ['engine1','engine2']){
+   const f=current.engines[id].indications.fuelFlow;
+   valid[id]=f.status==='VALID'&&f.digital==='VALUE';
+   let v=fuelMode==='USED'?f.digitalValue:f.value;
+   if(valid[id]&&mode==='EIS'&&fuelMode==='USED'&&fuelResetTransition){
+    const {startKg,startAt,endAt}=fuelResetTransition;
+    const t=Math.max(0,Math.min(1,(lastTime-startAt)/(endAt-startAt)));
+    v=Math.max(0,(startKg[id]||0)*(1-t));
+   }
+   digital[id]=valid[id]&&numeric(v)?v:null;
+  }
+  return {instrument:mode,selected:fuelMode,clockMs:lastTime,usedKg:copy(current.fuelUsedKg),ledgerKg:copy(current.fuelLedgerBurnedKg),digital,valid};
+ }
+ function assignCrewFuelEpoch(room,epoch){
+  if(typeof room!=='string'||!Number.isSafeInteger(epoch)||epoch<0)return false;
+  if(!crewFuelEpoch||crewFuelEpoch.room!==room||crewFuelEpoch.epoch!==epoch){crewFuelEpoch={room,epoch};crewFuelFrame=null;lastPaint.clear()}
+  return true;
+ }
+ function restoreCrewFuel(frame){
+  if(!crewFollower()||!crewFuelEpoch||frame?.schema!=='B737_FUEL_DISPLAY_V1'||frame.room!==crewFuelEpoch.room||frame.epoch!==crewFuelEpoch.epoch||
+     !Number.isSafeInteger(frame.seq)||frame.seq<1||crewFuelFrame&&frame.seq<=crewFuelFrame.seq||
+     !['EIS','CONVENTIONAL'].includes(frame.instrument)||!['RATE','USED'].includes(frame.selected)||
+     !numeric(frame.clockMs)||frame.clockMs<0||!fuelPair(frame.usedKg)||!fuelPair(frame.ledgerKg)||
+     !['engine1','engine2'].every(id=>typeof frame.valid?.[id]==='boolean'&&(frame.digital?.[id]===null||numeric(frame.digital?.[id])&&frame.digital[id]>=0)))return false;
+  crewFuelFrame=copy(frame);lastPaint.clear();refresh();return true;
+ }
+ function clearCrewFuel(){
+  crewFuelFrame=null;crewFuelEpoch=null;fuelResetDueAt=null;fuelResetZeroUntil=null;fuelResetTransition=null;fuelUsedExpiresAt=null;resetFuelPending=false;fuelMode='RATE';lastPaint.clear();
+ }
+ function projectCrewFuel(next){
+  const f=crewFuelFrame;
+  if(f&&f.instrument===mode){
+   next.fuelUsedKg=copy(f.usedKg);next.fuelLedgerBurnedKg=copy(f.ledgerKg);fuelMode=f.selected;
+  }else{next.fuelUsedKg={};next.fuelLedgerBurnedKg={};fuelMode='RATE'}
+  for(const id of ['engine1','engine2']){
+   const r=next.engines[id].indications.fuelFlow;
+   r.crewFuelDigital=true;r.fuelMode=fuelMode;
+   r.fuelUsedKg=f?.instrument===mode?f.usedKg[id]:null;
+   r.digitalValue=f?.instrument===mode&&f.valid[id]&&r.status==='VALID'?f.digital[id]:null;
+  }
+ }
+
  let displayFaults={},sensorOverrides={engine1:{},engine2:{}},displayLimits={};
  let lastPaint=new Map(),lastEmitted=-1,events=0,labFrame=null;
  let eventPowerRegistered=false;
@@ -67,9 +117,9 @@
     const visualValue=numeric(x.value)?x.value:null;
     // Fuel USED selects accumulated mass on the digital roller only; the
     // analogue fuel-flow pointer must continue to follow instantaneous flow.
-    let digitalValue=p==='fuelFlow'&&fuelMode==='USED'&&numeric(x.digitalValue)?
-      x.digitalValue:visualValue;
-    if(p==='fuelFlow'&&mode==='EIS'&&fuelMode==='USED'&&fuelResetTransition){
+    let digitalValue=p==='fuelFlow'&&x.crewFuelDigital===true?x.digitalValue:
+      p==='fuelFlow'&&fuelMode==='USED'&&numeric(x.digitalValue)?x.digitalValue:visualValue;
+    if(!crewFollower()&&p==='fuelFlow'&&mode==='EIS'&&fuelMode==='USED'&&fuelResetTransition){
       const {startKg,startAt,endAt}=fuelResetTransition;
       if(lastTime>=startAt){
         const fraction=Math.max(0,Math.min(1,(lastTime-startAt)/(endAt-startAt)));
@@ -269,6 +319,7 @@
    }
    const now=numeric(live.timeMs)?live.timeMs:0;
    const dt=lastTime===null?0:Math.max(0,Math.min(60000,Math.round(now-lastTime)));
+   if(!crewFollower()){
    // EIS FUEL USED is a momentary ten-second display. Conventional uses its
    // own held RATE/USED selector and is not subject to this automatic timer.
    if(mode==='EIS'&&fuelResetDueAt!==null&&now>=fuelResetDueAt){
@@ -288,10 +339,16 @@
     prior=null;fuelResetDueAt=null;fuelResetZeroUntil=null;fuelResetTransition=null;
     fuelUsedExpiresAt=null;fuelMode='RATE';lastPaint.clear();
    }
+   }else{
+    // Follower may receive an ECU tick before authoritative display state.
+    // Do not run its local Fuel Used timers or reset its native ledger.
+    resetFuelPending=false;fuelResetDueAt=null;fuelResetZeroUntil=null;fuelResetTransition=null;fuelUsedExpiresAt=null;
+   }
    const next=api().calculate(db,{mode,electrical:state,observed,previous:prior,
     faults:displayFaults,limits:displayLimits,filterBypassThresholdPsid:filterThreshold,
     dtMs:dt,fuelMode,resetFuelUsed:resetFuelPending,burnedKg:live.fuel?.burnedKg});
    resetFuelPending=false;
+   if(crewFollower())projectCrewFuel(next);
    prior=next;lastTime=now;lastRaw=live;current=next;events++;
    const derivedAt=profiler?performance.now():0;
    paint(next);
@@ -353,6 +410,13 @@
  }
  function command(cmd){
   if(!cmd||typeof cmd!=='object')throw Error('Instructor command required');
+  if(crewFollower()&&['FUEL_MODE','RESET_FUEL_USED'].includes(cmd.type)){
+   // The actual peer transport must authenticate pilot role and route to
+   // the one host indication owner. Without it, fail closed rather than
+   // produce a separate, locally reset Fuel Used value.
+   const sender=window.B737FuelCrewTransportV1?.send;
+   return typeof sender==='function'?sender(cmd):{accepted:false,reason:'Host fuel display command unavailable'};
+  }
   switch(cmd.type){
    case 'PHYSICAL_IGNITION':
    case 'PHYSICAL_START_SWITCH':return setPhysicalDetent(cmd);
@@ -462,6 +526,7 @@
  }
  window.B737UnifiedEngineIndicationsV2=Object.freeze({
   getState:status,refresh,command,startReport,load,
+  crewFuelState,assignCrewFuelEpoch,restoreCrewFuel,clearCrewFuel,
    onElectricalPowerChange:()=>{eventPowerRegistered=true;lastPaint.clear();return refresh();},
   // The EIS renderers use raw ECU only before this validated backend owns
   // the channel. This is the sole source for instrument power/fault validity.

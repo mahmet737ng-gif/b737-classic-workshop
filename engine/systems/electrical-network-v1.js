@@ -125,14 +125,11 @@
    node(id,'DC',e.feed.tr[id],[feed],{volts:28});edge(feed,id,e.feed.tr[id],'AC_TO_DC');
   }
   for(const side of [1,2]){
-   const feeds=['TR'+side];if(e.feed.tie)feeds.push('TR'+(side===1?2:1));
-   const active=feeds.filter(id=>nodes[id].powered===true);
-   node('DC_'+side,'DC',e.bus['dc'+side],active,{volts:28},
-    e.bus['dc'+side]===null?'TR3_BACKUP_ROUTE_UNVERIFIED':null);
-   for(const id of ['TR1','TR2'])edge(id,'DC_'+side,feeds.includes(id)&&nodes[id].powered,
-    id==='TR'+side?'NORMAL_DC_FEED':'VIA_DC_TIE');
-   // Preserve the unresolved TR3 backup route; never invent a relay path.
-   edge('TR3','DC_'+side,e.bus['dc'+side]===null?null:false,'UNVERIFIED_BACKUP');
+   const own='TR'+side,other='TR'+(side===1?2:1);
+   const active=e.feed.dcSources?.[side]??(e.bus['dc'+side]===true?[own,...(e.feed.tie?[other]:[])].filter(id=>nodes[id].powered===true):[]);
+   node('DC_'+side,'DC',e.bus['dc'+side],active,{volts:28},null);
+   for(const id of ['TR1','TR2'])edge(id,'DC_'+side,active.includes(id),id===own?'NORMAL_DC_FEED':'VIA_DC_TIE');
+   edge('TR3','DC_'+side,active.includes('TR3'),side===1?'DIODE_VIA_R9':'ISOLATION_DIODE_BACKUP');
   }
   // A live battery charger can supply HOT BATTERY BUS even when the cell
   // charge is exhausted. Keep charger and battery as distinct source nodes.
@@ -179,7 +176,7 @@
   const dc=id=>({volts:nodes[id].volts,amps:nodes[id].amps});
   const ac=id=>({volts:nodes[id].volts,cps:nodes[id].hz});
   const sources={DC:{'STBY PWR':dc('DC_STANDBY'),'BAT BUS':dc('BATTERY_BUS'),BAT:dc('BATTERY'),
-    'APU BAT':{volts:null,amps:null},TR1:dc('TR1'),TR2:dc('TR2'),TR3:dc('TR3')},
+    'APU BAT':{volts:null,amps:null},TR1:{volts:nodes.DC_1.volts,amps:nodes.TR1.powered?nodes.TR1.amps:0},TR2:{volts:nodes.DC_2.volts,amps:nodes.TR2.powered?nodes.TR2.amps:0},TR3:dc('TR3')},
    AC:{'STBY PWR':ac('AC_STANDBY'),'GND PWR':ac('EXT'),GEN1:ac('GEN1'),
     'APU GEN':ac('APU'),GEN2:ac('GEN2'),INV:ac('INVERTER'),TEST:{volts:null,cps:null}}};
   const qa=copy(e.qa);

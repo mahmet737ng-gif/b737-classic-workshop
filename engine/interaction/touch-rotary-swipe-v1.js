@@ -12,7 +12,7 @@
   const SELECTOR = [
     '.mounted-rotary:not(.ignition-toggle)',
     '.aircon400-knob',
-    '.oh22-pressure-controls [data-role="actuator"]:not(.oh22-pressure-actuator-spring):not(.oh22-pressure-hotspot):not([data-oh22-native-touch="true"])',
+    '.oh22-pressure-controls [data-role="actuator"]:not(.oh22-pressure-actuator-spring):not(.oh22-pressure-hotspot)',
     '.mcp-ias-mach-knob',
     '.mcp-v3-knob',
     '.irs-upper-outer',

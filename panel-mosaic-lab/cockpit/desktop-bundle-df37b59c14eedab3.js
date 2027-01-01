@@ -125,11 +125,17 @@ try{
 
   for(const event of ['b737:advanced-failures-changed','b737:instructor-failure-change'])
     window.addEventListener(event,()=>{if(selectedPressure()==='CPCS')publishPressureState();});
+  const pressureFollower=()=>window.B737CrewAuthorityV1?.isFollower()===true;
+  let crewCabin=null;
+  const cabinCopy=v=>JSON.parse(JSON.stringify(v,(k,v)=>['events','trace','recentEvents'].includes(k)?[]:v));
+  function readCrewCabin(){if(pressureFollower())return null;const system=selectedPressure(),s=getPressureSession(system);return cabinCopy({schema:'B737_HOST_PRESSURE_V1',system,output:s.read(),state:s.snapshot()});}
+  function applyCrewCabin(f){if(!pressureFollower()||f?.schema!=='B737_HOST_PRESSURE_V1'||f.system!==selectedPressure()||!f.output||!f.state||JSON.stringify(f).length>8192)return false;crewCabin=cabinCopy(f);publishPressureState(f.system);return true;}
   function publishPressureState(system=selectedPressure()){
     if(system!==selectedPressure())return;
     const session=getPressureSession(system);
-    if(system==='CPCS')syncCpcs(session);else syncDcpcs(session);
-    const output=session.read(),state=session.snapshot();
+    if(pressureFollower()&&!crewCabin&&document.documentElement.dataset.unifiedWelcome==='entered')return;
+    if(!pressureFollower()||!crewCabin){if(system==='CPCS')syncCpcs(session);else syncDcpcs(session);}
+    const output=pressureFollower()&&crewCabin?crewCabin.output:session.read(),state=pressureFollower()&&crewCabin?crewCabin.state:session.snapshot();
     const target=byId('overheadFrame')?.contentWindow;
     if(target)target.postMessage({
       type:'b737:cockpit-command',action:'pressurization-state',
@@ -142,6 +148,7 @@ try{
   function applyPressureCommand(system,cmd){
     if(system!==selectedPressure())throw Error('Control belongs to the inactive pressurization installation');
     if(!cmd||!['MODE','MANUAL_SWITCH','INPUT','ALTITUDE','ALTITUDE_STEP','CABIN_RATE','FLIGHT_GROUND','VALVE_SWITCH','AUTO_CHECK','ADVANCE'].includes(cmd.type))throw Error('Invalid OH22 control command');
+    if(pressureFollower())return crewCabin?.output??null;
     const session=getPressureSession(system);
     if(system==='DCPCS')syncDcpcs(session);
     const output=session.dispatch(cmd);
@@ -155,6 +162,7 @@ try{
     if(msg.kind==='pressurization-need-state'&&msg.system===selectedPressure()){
       publishPressureState(msg.system);
     } else if(msg.kind==='pressurization-command'){
+      if(pressureFollower()){window.dispatchEvent(new CustomEvent('b737:crew-pressure-intent',{detail:{system:msg.system,command:msg.command}}));return;}
       try{applyPressureCommand(msg.system,msg.command);}
       catch(error){
         byId('activeProfileStatus').textContent='OH22 '+msg.system+': '+error.message;
@@ -318,7 +326,7 @@ try{
     updatePressureDiagnostics();
   });
   function updatePressureDiagnostics(){
-    const active=selectedPressure(),out=getPressureSession(active).read(),p=out.physical;
+    const active=selectedPressure(),out=pressureFollower()&&crewCabin?.system===active?crewCabin.output:getPressureSession(active).read(),p=out.physical;
     const node=byId('pressureTrainerReadout');
     if(!node)return;
     node.textContent=!p?'Physical plant unavailable':
@@ -341,6 +349,7 @@ try{
     // Keep a rolling baseline even while suspended; no catch-up spike.
     const ms=nextElapsed===null?1000:Math.min(5000,Math.max(0,Math.round((nextElapsed-(pressureElapsed??nextElapsed))*1000)));
     pressureElapsed=nextElapsed;
+    if(pressureFollower())return;
     if(!pressureRunning||document.hidden||ms===0||
        document.documentElement.dataset.unifiedWelcome==='active')return;
     try{
@@ -394,8 +403,9 @@ try{
   },1000);
   window.B737PressurizationIntegration=Object.freeze({
     getSelected:selectedPressure,
-    read:system=>getPressureSession(system).read(),
-    snapshot:system=>getPressureSession(system).snapshot(),
+    read:system=>pressureFollower()&&crewCabin?.system===system?crewCabin.output:getPressureSession(system).read(),
+    snapshot:system=>pressureFollower()&&crewCabin?.system===system?crewCabin.state:getPressureSession(system).snapshot(),
+    readCrewState:readCrewCabin,applyCrewState:applyCrewCabin,
     instructorFault(system,id,active){
       const role=document.documentElement.dataset.crewRole;
       if(role&&role!=='instructor')throw Error('Instructor only');
@@ -504,24 +514,25 @@ try{
     const save=form.querySelector('button[type="submit"]'),cancel=byId('aircraftSettingsCancel'),status=form.querySelector('.customization-status');
     if(save){save.disabled=active;save.textContent=active?'Applying…':'Save and Apply';}
     if(cancel)cancel.disabled=active;
-    for(const field of form.querySelectorAll('input[name=pressurization],input[name=engineInstruments],#ivsiEquipment,.customization-choice-button'))field.disabled=active;
+    for(const field of form.querySelectorAll('input[name=pressurization],input[name=engineInstruments],#ivsiEquipment,#wxrEquipment,.customization-choice-button'))field.disabled=active;
     if(status){status.dataset.applying=String(active);if(active)status.textContent='Applying equipment to cockpit…';}
   }
-  function equipmentReadiness(changes,equipment){
+  function equipmentReadiness(changes,equipment,wxr){
     const missing=[],profile=store.get(),engine=window.B737EngineIndicationModeV1?.status?.();
     const face=document.querySelector('#region-main .texture-piece[data-piece="engine"]'),photo=document.querySelector('.conventional-engine-panel-v1');
     if(profile.engineInstruments!==changes.engineInstruments||engine?.display!==changes.engineInstruments||document.documentElement.dataset.engineIndication!==changes.engineInstruments||face?.dataset.engineFace!==changes.engineInstruments||window.B737ManualN1LiveV1?.getState?.()?.mode!==changes.engineInstruments||(changes.engineInstruments==='CONVENTIONAL'&&photo?.naturalWidth!==1463))missing.push('Engine Instruments');
     const oh=byId('overheadFrame'),ohSystem=oh?.contentWindow?.B737OH22Pressurization?.getSystem?.();
     if(profile.pressurization!==changes.pressurization||window.B737PressurizationIntegration?.getSelected?.()!==changes.pressurization||ohSystem!==changes.pressurization||!oh?.contentDocument?.querySelector('.oh22-pressure-controls[data-system="'+changes.pressurization+'"]'))missing.push('Pressurization');
     if(localStorage.getItem('b737.ivsi.equipment')!==equipment||document.querySelectorAll('[data-tcas-ivsi]').length!==(equipment==='traffic'?2:0))missing.push('Vertical Speed / TCAS');
+    if(!window.B737WxrEquipmentV1?.ready?.(wxr))missing.push('Weather Radar');
     return {missing,engine};
   }
-  async function waitEquipment(changes,equipment,serial){
+  async function waitEquipment(changes,equipment,serial,wxr){
     const until=performance.now()+20000;
     let retried=false,missing=[];
     while(performance.now()<until){
       if(serial!==equipmentSaveSerial||!settings.open)return false;
-      const next=equipmentReadiness(changes,equipment);missing=next.missing;
+      const next=equipmentReadiness(changes,equipment,wxr);missing=next.missing;
       if(!missing.length)return true;
       // A failed native Conventional image otherwise remains mounted as a
       // failed img indefinitely, even after reselecting its saved profile.
@@ -543,6 +554,7 @@ try{
     }
     byId('aircraftSettingsError').hidden = true;
     byId('ivsiEquipment').value=localStorage.getItem('b737.ivsi.equipment')==='traffic'?'traffic':'analog';
+    byId('wxrEquipment').value=window.B737WxrEquipmentV1?.get?.()||'CLASSIC';
     if(settings.dataset.efbHosted==='true'){
       if(!settings.open)settings.show();
     }else settings.showModal();
@@ -556,12 +568,15 @@ try{
     const values = new FormData(form);
     const editableFields = ['pressurization','engineInstruments'];
     const changes = Object.fromEntries(editableFields.map(field => [field, values.get(field)]));
-    const equipment=byId('ivsiEquipment').value,hosted=settings.dataset.efbHosted==='true',serial=++equipmentSaveSerial;
+    const equipment=byId('ivsiEquipment').value,wxr=byId('wxrEquipment').value,hosted=settings.dataset.efbHosted==='true',serial=++equipmentSaveSerial;
     const notice=byId('aircraftSettingsError');notice.hidden=true;
     let persisted=false;
     if(hosted)equipmentBusy(true);
     try {
       if(!['analog','traffic'].includes(equipment))throw Error('Invalid IVSI equipment selection');
+      if(!['CLASSIC','COLLINS_2100'].includes(wxr)||!window.B737WxrEquipmentV1)throw Error('Weather radar not available');
+      if(!window.B737WxrEquipmentV1.ready(wxr)){if(!await window.B737WxrEquipmentV1.select(wxr))throw Error('Weather radar selection not applied');}
+      if(serial!==equipmentSaveSerial||!settings.open)return;
       store.set(changes);
       localStorage.setItem('b737.ivsi.equipment',equipment);
       window.dispatchEvent(new Event('b737:ivsi-equipment'));
@@ -569,7 +584,7 @@ try{
       // A persisted profile is not proof the actual selected panel is mounted.
       // Keep the existing Save interaction open until the real equipment
       // owners acknowledge the applied selection. No state changes on choice.
-      if(hosted&&!await waitEquipment(changes,equipment,serial))return;
+      if(hosted&&!await waitEquipment(changes,equipment,serial,wxr))return;
       if(serial===equipmentSaveSerial&&settings.open)settings.close();
     } catch(error) {
       if(serial!==equipmentSaveSerial||!settings.open)return;

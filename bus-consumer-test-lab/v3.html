@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101d2a">
-<meta name="b737-bus-lab-revision" content="MRG-REF-4X3-V5-0001">
+<meta name="b737-bus-lab-revision" content="MRG-REF-4X3-V6-0001">
 <title>B737 Classic — MRG Electrical Schematic · Bus Distribution Test Lab</title>
-<link rel="stylesheet" href="./style.css?v=MRG-REF-4X3-V5-0001">
-<link rel="stylesheet" href="./mrg-electrical-plate-v2.css?v=MRG-REF-4X3-V5-0001">
-<script src="../engine/systems/electrical-v7.js?v=BUSLAB24-BUS-NAMES-0011" defer></script>
-<script src="../engine/systems/classic-multifeed-topology-v1.js?v=BUSLAB24-BUS-NAMES-0011" defer></script>
-<script src="../engine/systems/classic-bus-consumer-engine-v1.js?v=BUSLAB24-BUS-NAMES-0011" defer></script>
-<script src="../engine/systems/classic-bus-consumer-test-lab-v1.js?v=BUSLAB24-BUS-NAMES-0011" defer></script>
-<script src="../engine/systems/unified-bus-failure-injection-v1.js?v=BUSLAB24-BUS-NAMES-0011" defer></script>
-<script src="./app.js?v=MRG-REF-4X3-V5-0001" defer></script>
-<script src="./mrg-electrical-plate-v2.js?v=MRG-REF-4X3-V5-0001" defer></script>
+<link rel="stylesheet" href="./style.css?v=MRG-REF-4X3-V6-0001">
+<link rel="stylesheet" href="./mrg-electrical-plate-v2.css?v=MRG-REF-4X3-V6-0001&amp;ghRelease=156626f297ac2255">
+<script src="../engine/systems/electrical-v7.js?v=BUSLAB24-INTERACTIVE-0012&amp;ghRelease=412a0c5a2a57dfd8" defer></script>
+<script src="../engine/systems/classic-multifeed-topology-v1.js?v=BUSLAB24-INTERACTIVE-0012" defer></script>
+<script src="../engine/systems/classic-bus-consumer-engine-v1.js?v=BUSLAB24-INTERACTIVE-0012&amp;ghRelease=8cda5a7a7d98ea34" defer></script>
+<script src="../engine/systems/classic-bus-consumer-test-lab-v1.js?v=BUSLAB24-INTERACTIVE-0012&amp;ghRelease=c269d4aac0175f5f" defer></script>
+<script src="../engine/systems/unified-bus-failure-injection-v1.js?v=BUSLAB24-INTERACTIVE-0012" defer></script>
+<script src="./app.js?v=MRG-REF-4X3-V6-0001&amp;ghRelease=2e38368c91b68ed7" defer></script>
+<script src="./mrg-electrical-plate-v2.js?v=MRG-REF-4X3-V6-0001&amp;ghRelease=2d8256dda11db546" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -22,7 +22,7 @@
   <div class="brand">
     <div class="brand-kicker">B737 CLASSIC / ATA 24</div>
     <h1>BUS &amp; CONSUMER <span>TEST LAB</span></h1>
-    <p>Switch buses independently and view live power status for every consumer</p>
+    <p>Switch sources, converters and buses; inspect real-time training contact and consumer state</p>
   </div>
   <div class="top-actions">
     <a class="return-link" href="../panel-mosaic-lab/cockpit/" aria-label="Return to Unified Cockpit">↗ UNIFIED COCKPIT</a>
@@ -46,16 +46,16 @@
       <span id="busTotal" class="pill">24 BUS NODES</span>
     </div>
     <div class="scenario-actions">
-      <button type="button" id="allOn" class="scenario-btn" title="Power All Buses in Lab">ALL ON</button>
+      <button type="button" id="allOn" class="scenario-btn" title="Power All Buses in Lab">RESTORE NORMAL</button>
       <button type="button" id="allOff" class="scenario-btn danger" title="De-Energize All Buses in Lab">ALL OFF</button>
       <button type="button" id="resetLab" class="scenario-btn subtle" title="Restore Initial State">RESET</button>
     </div>
     <label class="field-label" for="baselineSelect">Test Baseline</label>
     <select id="baselineSelect" aria-label="Bus State Baseline">
-      <option value="ALL_ON">All Powered — Start with every bus energized</option>
+      <option value="ALL_ON">Independent test — every bus energized (cascade off)</option>
       <option value="NOMINAL_V7">V7 Normal Sources — Generator Baseline</option>
     </select>
-    <label class="cascade-option"><input type="checkbox" id="cascadeSwitch">Calculate downstream bus propagation (cascade)</label>
+    <label class="cascade-option"><input type="checkbox" id="cascadeSwitch">Use connected electrical network (cascade)</label>
     <section class="inject-controls" aria-label="Apply bus failure to the working Unified simulator">
       <button type="button" id="injectToCockpit" class="inject-button">Inject Failure to Cockpit</button>
       <button type="button" id="clearCockpitFailures" class="scenario-btn subtle">Clear Injected Failures</button>

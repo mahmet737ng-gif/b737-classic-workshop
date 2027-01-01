@@ -17,13 +17,10 @@ const get=(side)=>Core.status(state,side),current=()=>get(selected);
 const cleanErr=e=>(e?.message||String(e)).slice(0,130);
 const show=(message)=>{lastError=message||'';renderPanel();};
 function electrical(){
- const owner=root.B737ISNCockpitV1;
- let b=owner?.getLiveElectrical?.()?.bus;
- if(!b){
-  const main=owner?.getState?.();
-  const e=main?.state?.electrical||main?.electrical||owner?.getECUState?.()?.electrical;
-  b=e?.bus;
- }
+ const main=root.B737ISNCockpitV1?.getState?.();
+ const e=main?.state?.electrical||main?.electrical||
+   root.B737ISNCockpitV1?.getECUState?.()?.electrical;
+ const b=e?.bus;
  if(!b)return {L:null,R:null,known:false,reason:'NO_LIVE_ELECTRICAL_BUS'};
  const truth=x=>x===true?true:x===false?false:null;
  const dc=truth(b.switchedHotBattery);

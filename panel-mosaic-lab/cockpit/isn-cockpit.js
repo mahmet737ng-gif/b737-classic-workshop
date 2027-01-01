@@ -172,8 +172,9 @@
   if(!lastPhysicalPacket||!liveGateway.initialized)return false;
   const mounted=ownerElectricalGuards(),signature=JSON.stringify(Object.keys(window.B737Owner18ElectricalInputV1.DETENTS).map(id=>mounted[id]||null));
   if(signature===lastOwnerGuardSignature)return false;
-  lastOwnerGuardSignature=signature;
-  liveGateway.synchronize(mergeOwnerGuards(lastPhysicalPacket));bootDefaultAPU();return true;
+  // Do not remember a command as synchronized before the native owner accepts it.
+  liveGateway.synchronize(mergeOwnerGuards(lastPhysicalPacket));
+  lastOwnerGuardSignature=signature;bootDefaultAPU();return true;
  }
  // Consume the existing, approved output only. A cover-close AUTO transition
  // is reconciled as a hardware snapshot, never rejected as a fake open guard.
@@ -188,6 +189,7 @@
   });
  }
  document.addEventListener('b737:throttle-position',e=>{
+  if(hostFollower())return;
   const id=e.detail?.engine,pct=e.detail?.percent;
   if(![1,2].includes(id)||!Number.isFinite(pct))return;
   try{ecu.setThrottle('engine'+id,Math.max(0,Math.min(100,pct))/100);}
@@ -198,7 +200,27 @@
  // protected cockpit controls, or outputs when diagnostics are disabled.
  const profileStart=()=>window.B737InteractionProfilerV1?performance.now():null;
  const profileDone=(name,started)=>{if(started!==null)window.B737InteractionProfilerV1?.markWork(name,performance.now()-started);};
+ const hostFollower=()=>window.B737CrewAuthorityV1?.isFollower()===true;
+ let crewIsn=null,crewLamps=null;
+ const useHostIsn=()=>hostFollower()&&(crewIsn!==null||document.documentElement.dataset.unifiedWelcome==='entered');
+ const hostValue=(name,local)=>hostFollower()&&crewIsn&&Object.hasOwn(crewIsn,name)?crewIsn[name]:local();
+ const crewCopy=value=>JSON.parse(JSON.stringify(value,(k,v)=>['trace','recentEvents','events','rejected','logs'].includes(k)?[]:v));
+ function readCrewIsn(){
+  if(hostFollower()||!liveGateway.initialized)return null;
+  const api=window.B737ISNCockpitV1,live=ecu.get(),start=chain.get(),pack=bridge.get();
+  if(!live?.engines?.engine1||!live.engines.engine2||!live.apu||!start?.phase||!pack?.state?.electrical)return null;
+  const frame={schema:'B737_HOST_ISN_V1',live:crewCopy(live),start:crewCopy(start),bridge:crewCopy(pack),electrical:crewCopy(session.getLive().electrical),pumps:crewCopy(session.getLive().pumps),
+   electricalState:api.getElectricalState(),battery:api.getLiveBattery(),pneumaticOutput:api.getPneumaticOutput(),pneumaticState:api.getPneumaticState(),pressurizationAir:api.getPressurizationAir(),
+   environment:api.getAircraftEnvironment(),warning:api.getWarningSnapshot(),propulsion:api.getPropulsionSnapshot(),idle:api.getAutothrottleIdleEvidence(),fuelMass:api.getActualFuelMassKg(),fuelImbalance:api.getFuelImbalanceKg(),fuelQuantity:api.getFuelQuantityIndications(),fuelSystem:api.getFuelSystem(),ductGaugePowered:api.getPneumaticState()?.inputs?.ductGaugeAcPower!==false&&window.B737UnifiedCB?.available('air.ductGauge')!==false,lamps:crewLamps||{}};
+  return crewCopy(frame);
+ }
+ function applyCrewIsn(f){
+  if(!hostFollower()||!f||f.schema!=='B737_HOST_ISN_V1'||f.live?.schema!=='b737.isn.ecu-start-test.v1'||!f.start?.phase||!f.start?.observations||!f.bridge?.state?.electrical||!f.electrical?.bus||!f.propulsion?.engines||!f.live?.engines?.engine1||!f.live?.engines?.engine2||!f.live?.apu)return false;
+  const next=crewCopy(f);if(JSON.stringify(next).length>96000)return false;
+  crewIsn=next;render(crewIsn.live);return true;
+ }
  function renderStart(s=chain.get(),live=ecu.get()){
+  if(useHostIsn()){if(!crewIsn)return;s=crewIsn.start;live=crewIsn.live;}
   const startLines=[];let blocked=false;
   for(const n of [1,2]){
    const id='engine'+n,phase=s.phase[id],measured=live.engines[id];
@@ -292,9 +314,9 @@
   profileDone('ISN ECU observation listeners',ecuObserversStarted);
   // Both B737-300/500 and B737-400 use the same dual duct pressure indicator.
   // Observe the one existing ECU/pneumatic state owner; do not create a second plant.
-  const pneumaticState=startSession.core.pneumaticState;
+  const pneumaticState=hostValue('pneumaticState',()=>startSession.core.pneumaticState);
   const ductSensors=pneumaticState?.inputs||{};
-  const pneumaticOutput=startSession.core.Pneumatics.derive(pneumaticState);
+  const pneumaticOutput=hostValue('pneumaticOutput',()=>startSession.core.Pneumatics.derive(pneumaticState))||{};
   // All consumers use the evaluated pneumatic owner, never OH switch detents.
   // Starter demand uses valve feedback, not simply an ENG START GRD request.
   const ductObserversStarted=profileStart();
@@ -308,7 +330,7 @@
     R:live.engines.engine2.startValveOpen===true
    },
    sensors:{L:ductSensors.ductLeftPsi,R:ductSensors.ductRightPsi},
-   gaugePowered:ductSensors.ductGaugeAcPower!==false&&window.B737UnifiedCB?.available('air.ductGauge')!==false
+   gaugePowered:hostFollower()&&crewIsn?crewIsn.ductGaugePowered:ductSensors.ductGaugeAcPower!==false&&window.B737UnifiedCB?.available('air.ductGauge')!==false
   }}));
   profileDone('ISN duct pressure listeners',ductObserversStarted);
   const levers={engine1:s.observations.engine1.feedback.fuelStartLever.value,
@@ -331,6 +353,10 @@
  }
  function postProjection(s=chain.get(),live=ecu.get()){
   const f=byId('overheadFrame');if(!f?.contentWindow||!bridge.initialized)return;
+  if(useHostIsn()){
+   if(!crewIsn?.lamps)return;const key=JSON.stringify(crewIsn.lamps);if(key===lastLampProjection)return;lastLampProjection=key;
+   f.contentWindow.postMessage({type:'b737:cockpit-command',action:'isn-projection',lamps:crewIsn.lamps},location.origin);return;
+  }
   const pack=session.getLive();
   const lamps=Adapter.projectLamps(pack);
   // ATA30-31 authoritative physical heater/current indication for the
@@ -383,7 +409,7 @@
    if(apuTrip==='LOW_OIL_PRESSURE')lamps['apu-low-pressure']=true;
    lamps['apu-high-oil-temp']=apuTrip==='HIGH_OIL_TEMP';
    lamps['apu-overspeed']=apuTrip==='OVERSPEED';
-  const key=JSON.stringify(lamps);if(key===lastLampProjection)return;lastLampProjection=key;
+  crewLamps=crewCopy(lamps);const key=JSON.stringify(lamps);if(key===lastLampProjection)return;lastLampProjection=key;
   f.contentWindow.postMessage({type:'b737:cockpit-command',action:'isn-projection',lamps},location.origin);
  }
  let tickPresentationFrame=0,pendingTick=null;
@@ -414,19 +440,20 @@
   if(tickPresentationFrame){cancelAnimationFrame(tickPresentationFrame);tickPresentationFrame=0;}
   pendingTick=null;
   const renderStarted=profileStart();
-  const readStarted=profileStart(),state=chain.get();
-  live??=ecu.get();
+  if(useHostIsn()&&!crewIsn)return;
+  const readStarted=profileStart(),state=hostValue('start',()=>chain.get());
+  live=hostFollower()&&crewIsn?crewIsn.live:live??ecu.get();
   profileDone('ISN state snapshot read',readStarted);
   // Instructor-only tables, trace and fault controls are not visible in the main cockpit.
   if(document.body.classList.contains('side-open')){
-  const {state,lamps,rejected,initialized}=bridge.get();
+  const {state,lamps,rejected,initialized}=hostValue('bridge',()=>bridge.get());
   byId('isnStatus').textContent=initialized?'8 Pump Switches Connected · 8 Low Pressure Lamps + Electrical Lamps · '+state.mode:'Waiting for Overhead Synchronization…';
   byId('isnMode').textContent=state.mode==='SOURCE_GATED'?'Training Surrogate · Enable Training Mode':'TRAINING SURROGATE · ACTIVE (UNVERIFIED)';
   byId('isnMode').setAttribute('aria-pressed',String(state.mode!=='SOURCE_GATED'));
   const buses=byId('isnBuses');buses.replaceChildren(...['generator1','generator2','transfer1','transfer2','dc1','dc2'].map(id=>indicator(id,state.electrical.bus[id])));
-  byId('isnBusTransfer').checked=session.electricalState.config.busTransferAuto;
-  byId('isnGen1Fault').checked=session.electricalState.faults.GEN1_FAILED;
-  byId('isnGen2Fault').checked=session.electricalState.faults.GEN2_FAILED;
+  byId('isnBusTransfer').checked=hostValue('electricalState',()=>session.electricalState).config.busTransferAuto;
+  byId('isnGen1Fault').checked=hostValue('electricalState',()=>session.electricalState).faults.GEN1_FAILED;
+  byId('isnGen2Fault').checked=hostValue('electricalState',()=>session.electricalState).faults.GEN2_FAILED;
   byId('isnFire1').checked=window.B737UnifiedFireLights?.getState()?.engineFire.ENG1??state.sensors.engine1Fire;
   byId('isnCabinHigh').checked=state.sensors.cabinAltitudeFt===12000;
   for(const p of Pack.PUMP_REGISTRY){const value=state.pumps[p.id],n=node.get(p.id);n.run.replaceChildren(span(value.operating));n.low.replaceChildren(span(lamps[Adapter.LAMPS[p.id]]));
@@ -570,6 +597,7 @@
   const publicFast=lab?.enabled&&lab.requested<=4;
   const wallCap=publicFast?(document.hidden?300:1500):500;
   const elapsed=Math.max(0,Math.min(wallCap,now-lastTime));lastTime=now;
+  if(useHostIsn()){lastPassiveCoolingAt=now;return;}
   // Owner18 may mount asynchronously after the first iframe report.
   if(synchronizeOwnerGuards())render();
   const sources=chain.get().sources;
@@ -649,11 +677,12 @@
  const initialFirePanel=window.B737UnifiedFireLights;
  if(initialFirePanel?.evaluate())applyFirePanel(initialFirePanel.getState(),initialFirePanel.evaluate());
  let flightScenarioBaseline=null;
- window.B737ISNCockpitV1=Object.freeze({getState:()=>bridge.get(),
-   getWarningSnapshot:()=>({variant:session.warningEngine.variant,sensors:{...session.sensors},warnings:session.getLive().warnings}),
-   getStartState:()=>chain.get(),getECUState:()=>ecu.get(),
-   getAircraftEnvironment:()=>{const {pressureAltitudeFt,oatC,iasKt,onGround}=ecu.aircraft;
-    return {pressureAltitudeFt,oatC,iasKt,onGround};},
+ window.B737ISNCockpitV1=Object.freeze({getState:()=>hostValue('bridge',()=>bridge.get()),
+   readCrewIsnFrame:readCrewIsn,applyCrewIsnFrame:applyCrewIsn,
+   getWarningSnapshot:()=>hostValue('warning',()=>({variant:session.warningEngine.variant,sensors:{...session.sensors},warnings:session.getLive().warnings})),
+   getStartState:()=>hostValue('start',()=>chain.get()),getECUState:()=>hostValue('live',()=>ecu.get()),
+   getAircraftEnvironment:()=>hostValue('environment',()=>{const {pressureAltitudeFt,oatC,iasKt,onGround}=ecu.aircraft;
+    return {pressureAltitudeFt,oatC,iasKt,onGround};}),
   // A verified electrical snapshot is required for startup. The optional APU
   // training preset is NOT a prerequisite; it completes after Battery guard
   // mounting, and can never lock the Welcome screen.
@@ -667,19 +696,19 @@
    snapshotRequests:overheadSnapshotRequests,
    lastGatewayFailure:liveGateway.lastFailure??null
   }),
-  getPropulsionSnapshot:()=>({
+  getPropulsionSnapshot:()=>hostValue('propulsion',()=>({
    schema:'B737_ISN_PROPULSION_SNAPSHOT_V1',source:'SHARED_ISN18_ECU',
    onGround:ecu.aircraft.onGround,
    engines:Object.fromEntries(['engine1','engine2'].map(id=>[id,{
     phase:ecu.chain.phase[id],running:ecu.chain.phase[id]==='RUNNING',flightFailure:ecu.chain.flightDamage?.[id]?.type??null,
     throttle:ecu.chain.throttle[id],n1Percent:ecu.coast[id]?.n1??null
    }]))
-  }),
+  })),
   // Keep the existing ISN-18 ECU as sole engine-dynamics owner. The A/T
   // controller is only permitted to move RUNNING engines in MCP A/T SPEED.
   // Read only the ECU's authoritative fuel lever and raw spool observations.
   // This is a separate narrow port; preserve the pinned propulsion payload.
-  getAutothrottleIdleEvidence:()=>{
+  getAutothrottleIdleEvidence:()=>hostValue('idle',()=>{
    const airGround=ecu.aircraft.onGround;
    const idle=typeof airGround==='boolean'?window.B737ISNEngineStartDynamicsV1?.ENVELOPE?.[airGround?'groundIdle':'flightIdle']:null;
    const observations=ecu.start.snapshot?.observation;
@@ -689,8 +718,9 @@
      startValveOpen:f?.startValveOpen?.value??null,n2Percent:ecu.coast[id]?.n2??null,
      idleN1Percent:idle?.n1Percent??null,idleN2Percent:idle?.n2Percent??null}];
    }));
-  },
+  }),
   autoThrottleCommand:({engine,value,controller}={})=>{
+   if(hostFollower())return {accepted:false,reason:'HOST_AUTHORITY'};
    if(controller!=='B737_AT_SPEED_SERVO_0001'||!['engine1','engine2'].includes(engine)||
       !Number.isFinite(value)||value<0||value>1)
     throw Error('Invalid A/T speed servo command');
@@ -706,6 +736,7 @@
   // FCOM Ch4 TO/GA instructor linkage: the SAME ECU spool owner receives
   // thrust lever requests. No alternate engine dynamics or independent N1 plant.
   togaThrottleCommand:({engine,value,controller,phase}={})=>{
+   if(hostFollower())return {accepted:false,reason:'HOST_AUTHORITY'};
    if(controller!=='B737_TOGA_CH4_TRAINING'||
       !['engine1','engine2'].includes(engine)||
       !['TO','GA'].includes(phase)||!Number.isFinite(value)||value<0||value>1)
@@ -726,6 +757,7 @@
   // This is the same ISN18 engine ECU owner, never an independent engine.
   // Receiver-verified dual APP/FLARE is required to command this servo.
   ilsRetardThrottleCommand:({engine,value,controller}={})=>{
+   if(hostFollower())return {accepted:false,reason:'HOST_AUTHORITY'};
    if(controller!=='B737_ILS_FCC_CH4_TRAINING'||
       !['engine1','engine2'].includes(engine)||!Number.isFinite(value)||value<0||value>1)
     throw Error('Invalid ILS RETARD throttle command');
@@ -745,6 +777,7 @@
   // demands may only follow a qualified FMC limit. The same ISN18 ECU
   // remains the single authority over actual engine spool and fuel flow.
   levelChangeThrottleCommand:({engine,value,phase,controller}={})=>{
+   if(hostFollower())return {accepted:false,reason:'HOST_AUTHORITY'};
    if(controller!=='B737_LVLCHG_CH4_TRAINING'||!['engine1','engine2'].includes(engine)||
     !['CLIMB','DESCENT'].includes(phase)||!Number.isFinite(value)||value<0||value>1)
     throw Error('Invalid LVL CHG throttle request');
@@ -837,21 +870,44 @@
    if(massKg!=null)ecu.setFlightInputs({massKg});
    render();
   },
-    getActualFuelMassKg:()=>{
+    getActualFuelMassKg:()=>hostValue('fuelMass',()=>{
      const tanks=ecu.core.fuel.tanks;
      const values=[tanks.main1,tanks.main2,tanks.center];
      return values.every(v=>Number.isFinite(v)&&v>=0)?values[0]+values[1]+values[2]:null;
-    },
-    getFuelImbalanceKg:()=>{
+    }),
+    getFuelImbalanceKg:()=>hostValue('fuelImbalance',()=>{
      const tanks=ecu.core.fuel.tanks;
      return tanks.main2-tanks.main1;
-    },
-    getFuelQuantityIndications:()=>{
+    }),
+    getFuelQuantityIndications:()=>hostValue('fuelQuantity',()=>{
      const indications=ecu.core.fuelSystem?.indications();
      if(!indications)return null;
      return {...indications,standbyAc:chain.get().electrical?.acStandby??null};
+    }),
+    getFuelSystem:()=>hostValue('fuelSystem',()=>ecu.get().fuel?.system??null),
+    // Shared Cockpit checkpoint only: restore the SAME native fuel inventory,
+    // not ground servicing/pumps, engine start, thrust, mass or warning state.
+    readCrewFuelCheckpoint:()=>{
+      if(!window.B737PeerRoomV2?.diagnostics?.()?.connected||!['captain','firstOfficer','instructor','observer'].includes(document.documentElement.dataset.crewRole)||document.documentElement.dataset.unifiedWelcome==='active'||!liveGateway.initialized)return null;
+      const fuel=ecu.core.fuelSystem;
+      if(!fuel||!ecu.core.fuel?.tanks)return null;
+      const state=fuel.get(),keys=['main1','main2','center'];
+      if(keys.some(k=>!Number.isFinite(state.tanksKg?.[k])||!Number.isFinite(state.capacitiesKg?.[k])||state.tanksKg[k]<0||state.tanksKg[k]>state.capacitiesKg[k]))return null;
+      return Object.fromEntries(keys.map(k=>[k,Math.min(state.capacitiesKg[k],state.tanksKg[k])]));
     },
-    getFuelSystem:()=>ecu.get().fuel?.system??null,
+    applyCrewFuelCheckpoint:({source,tanksKg}={})=>{
+      if(source!=='B737_SHARED_FUEL_CHECKPOINT_V1'||!window.B737PeerRoomV2?.diagnostics?.()?.connected||!['captain','firstOfficer','instructor','observer'].includes(document.documentElement.dataset.crewRole))throw Error('Shared Cockpit fuel checkpoint requires an active authenticated crew transport');
+      if(document.documentElement.dataset.unifiedWelcome==='active'||!liveGateway.initialized)return {accepted:false,reason:'ISN_NOT_READY'};
+      const fuel=ecu.core.fuelSystem,keys=['main1','main2','center'];
+      if(!fuel||!ecu.core.fuel?.setTank)return {accepted:false,reason:'FUEL_NOT_READY'};
+      const state=fuel.get();
+      if(!tanksKg||typeof tanksKg!=='object'||Array.isArray(tanksKg)||Object.keys(tanksKg).length!==3||keys.some(k=>!Object.hasOwn(tanksKg,k)||!Number.isFinite(tanksKg[k])||!Number.isFinite(state.capacitiesKg?.[k])||tanksKg[k]<0||tanksKg[k]>state.capacitiesKg[k]))throw Error('Invalid shared fuel checkpoint inventory');
+      if(keys.every(k=>Math.abs(tanksKg[k]-state.tanksKg[k])<=1e-6))return {accepted:true,tanksKg:{...state.tanksKg}};
+      for(const tank of keys)ecu.core.fuel.setTank(tank,tanksKg[tank]);
+      ecu.core.refreshFuelDelivery();render();
+      const applied=fuel.get().tanksKg;
+      return {accepted:keys.every(k=>Math.abs(applied[k]-tanksKg[k])<=1e-6),tanksKg:{...applied}};
+    },
     // Loading a new training flight initializes the single ATA28 ledger.
     // This is not a continuous refill and does not use a CDU-local quantity.
     initializeScenarioFuel:({source}={})=>{
@@ -888,25 +944,24 @@
     apuLabSetHardwareFault:(key,on)=>{if(!['generatorFailure','bleedFailure'].includes(key)&&!(key==='overheat'&&on===false))throw Error('APU lab fault unavailable');const result=ecu.setAPUFault(key,on);render();return result;},
    getArchitectureAudit:()=>window.B737UnifiedAuthorityDiagnosticsV1.audit({bridge:bridge.get(),ecu:ecu.get()}),
    getLiveGatewayState:()=>liveGateway.get(),getAircraftSnapshot:()=>liveGateway.snapshot(),
-   getLiveElectrical:()=>session.getLive().electrical,
-   getLivePumps:()=>session.getLive().pumps,
-   getElectricalState:()=>JSON.parse(JSON.stringify({schema:session.electricalState.schema,rev:session.electricalState.rev,
-    config:session.electricalState.config,source:session.electricalState.source,faults:session.electricalState.faults,battery:session.electricalState.battery})),
+   getLiveElectrical:()=>hostValue('electrical',()=>session.getLive().electrical),
+   getLivePumps:()=>hostValue('pumps',()=>session.getLive().pumps),
+   getElectricalState:()=>hostValue('electricalState',()=>JSON.parse(JSON.stringify({schema:session.electricalState.schema,rev:session.electricalState.rev,
+    config:session.electricalState.config,source:session.electricalState.source,faults:session.electricalState.faults,battery:session.electricalState.battery}))),
    attachLiveBattery:saved=>session.attachBattery(window.B737BatteryDynamicsV1,saved),
-   getLiveBattery:()=>session.getBattery(),
-   rechargeLiveBattery:()=>{const b=session.rechargeBattery();chain.syncPower();ecu.core.refreshFuelDelivery();render();return b;},
-   advanceLiveBattery:(dt,inputs)=>{const b=session.advanceBattery(dt,inputs);chain.syncPower();ecu.core.refreshFuelDelivery();presentActiveTick();return b;},
+   getLiveBattery:()=>hostValue('battery',()=>session.getBattery()),
+   rechargeLiveBattery:()=>{if(hostFollower())return hostValue('battery',()=>session.getBattery());const b=session.rechargeBattery();chain.syncPower();ecu.core.refreshFuelDelivery();render();return b;},
+   advanceLiveBattery:(dt,inputs)=>{if(hostFollower())return hostValue('battery',()=>session.getBattery());const b=session.advanceBattery(dt,inputs);chain.syncPower();ecu.core.refreshFuelDelivery();presentActiveTick();return b;},
    // Instructor/FCOM P5-10 commands use the EXISTING Pneumatics V6 owner.
    // No shadow session or duplicate annunciator plant is created.
-   getPneumaticOutput:()=>startSession.core.complete()
-    ?startSession.core.Pneumatics.derive(startSession.core.pneumaticState):null,
-   getPneumaticState:()=>{
+   getPneumaticOutput:()=>hostValue('pneumaticOutput',()=>startSession.core.complete()?startSession.core.Pneumatics.derive(startSession.core.pneumaticState):null),
+   getPneumaticState:()=>hostValue('pneumaticState',()=>{
     // Hot-path snapshot excludes the expanding 500-event diagnostics log;
     // keeps only the fields required by the existing Pneumatics V6 derive.
     const p=startSession.core.pneumaticState;
     return {schema:p.schema,seq:p.seq,controls:{...p.controls},inputs:{...p.inputs},
      faults:{...p.faults},latched:{...p.latched},wingValvePosition:{...p.wingValvePosition},events:[]};
-   },
+   }),
    sendPneumatic:action=>{
     if(!['SENSOR','TRIP_RESET','CONTROL','FAULT'].includes(action?.type))
      throw Error('Unsupported pneumatic trainer command');
@@ -924,20 +979,18 @@
    },
    // Pass only source-observed pneumatic supply to pressurization. UNKNOWN
    // must never become a fabricated zero PACK or an invented DC bus mapping.
-   getPressurizationAir:()=>startSession.core.complete()
-     ?startSession.core.Pneumatics.derive(startSession.core.pneumaticState).toPressurization
-     :null,
+   getPressurizationAir:()=>hostValue('pressurizationAir',()=>startSession.core.complete()?startSession.core.Pneumatics.derive(startSession.core.pneumaticState).toPressurization:null),
   // Instrument/start lab: explicit INSTRUCTOR actions only, on the existing ISN-18 ECU.
   // Starting via GRD / ignition-source still requires the actual OH control;
   // this adapter NEVER secretly moves a physical switch or guarded control.
-  injectFlightEngineFailure:({engine,type,persisting=false}={})=>{
+  injectFlightEngineFailure:({engine,type,persisting=false,crewReplay=false}={})=>{
     if(!['engine1','engine2'].includes(engine)||!['FLAME_OUT','FIRE','SEVERE_DAMAGE','SEPARATION'].includes(type))throw Error('Invalid flight failure');
     if(chain.phase[engine]!=='RUNNING'||chain.flightDamage?.[engine])throw Error('Engine not available for failure injection');
     if(type==='FIRE'){
       const fire=window.B737UnifiedFireLights,unit='ENG'+engine.at(-1);
       if(!fire?.dispatch||!fire?.getState)throw Error('Fire owner unavailable');
-      if(fire.getState().engineFire?.[unit]===true)throw Error('Fire already active');
-      fire.dispatch({type:'SET_FIRE',unit,active:true,persistent:persisting===true});
+      if(fire.getState().engineFire?.[unit]===true){if(!crewReplay)throw Error('Fire already active');}
+      else fire.dispatch({type:'SET_FIRE',unit,active:true,persistent:persisting===true});
       if(fire.getState().engineFire?.[unit]!==true)throw Error('Fire owner rejected request');
     }
     const result=chain.injectFlightFailure(engine,type);
@@ -1001,7 +1054,7 @@
  function reconcileElectricalConsumers(reason='ATA24_CHANGE'){
   const evaluated=window.B737ElectricalV7?.evaluate?.(session.electricalState);
   if(!evaluated?.bus)return false;
-  const signature=JSON.stringify([evaluated.bus,evaluated.busClassOutages||[],
+  const signature=JSON.stringify([evaluated.bus,evaluated.feed?.tr,evaluated.feed?.dcSources,evaluated.busClassOutages||[],
    window.B737UnifiedCB?.revision??null]);
   if(signature===lastDistributionSignature)return false;
   lastDistributionSignature=signature;

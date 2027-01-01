@@ -7,6 +7,72 @@
  document.title='Unified · CDU Standalone Trainer';
  const id=x=>document.getElementById(x);
  const api=()=>window.B737FoCduTrainingControlsV1;
+ // Company-route recorder is deliberately a separate, local-only entry point.
+ // Export the user's selected route and entered FMC fields, not the installed
+ // airport/AIRAC dataset, account/session information, or other users' data.
+ const recordMode=new URLSearchParams(location.search).get('recordRoute')==='1'&&window.parent===window&&!new URLSearchParams(location.search).has('crewRoom');
+ const recorderSchema='B737_COMPANY_ROUTE_PRESET_V1';
+ const recordKeys=['active','pending','stagedRoute','routeActivated','routeActivationArmed','routeRevision','navFixEvidence','activeNavFixEvidence','verifiedAirwayEntries','verifiedToEntries','activeVerifiedAirwayEntries','activeVerifiedToEntries','navdbActive','navdbPending','navdbStage','stage5Pending','stage5Committed','stage5AwaitingExec','stage6BasePlanId','stage6Selections','stage6PendingPlan','stage6AwaitingExec','fixInfo','originResetRevision','userNav'];
+ const sourceKeys=['version','revision','connected','origin','destination','cycle','sourceOnly','fmcExecutable','activeRevision','activeContext','active','modified'];
+ const profileKeys=['registration','aircraftFamily','engineInstruments','pressurization','engineRating','engineModel','engineThrust','winglets','variant','engineInstallation','verticalSpeed','tcasDisplay'];
+ const deny=new Set(['__proto__','constructor','prototype','fmcNavDataBanks','navDataBanks','password','token','authorization','cookie','sessionId','sessionToken','accessToken','refreshToken']);
+ const finite=x=>Number.isFinite(x)?x:null;
+ const clean=(value,depth=0)=>{
+  if(depth>32)throw Error('Selected route is too complex to export.');
+  if(value===null||typeof value==='boolean'||typeof value==='string')return value;
+  if(typeof value==='number')return finite(value);
+  if(Array.isArray(value))return value.map(v=>clean(v,depth+1));
+  if(value&&typeof value==='object'){
+   const out=Object.create(null);
+   for(const [k,v]of Object.entries(value))if(!deny.has(k)&&v!==undefined)out[k]=clean(v,depth+1);
+   return out;
+  }
+  return null;
+ };
+ const pick=(obj,keys)=>clean(Object.fromEntries(keys.filter(k=>obj&&Object.hasOwn(obj,k)).map(k=>[k,obj[k]])));
+ function createCompanyRoute(name,inputs){
+  const {fmc,source,plan,training,flight,fuel,profile}=inputs;
+  if(!training?.loaded||!training.selected)throw Error('Load a training starting position first.');
+  const origin=String(fmc?.active?.ORIGIN??'').trim().toUpperCase(),destination=String(fmc?.active?.DEST??'').trim().toUpperCase();
+  if(!/^[A-Z]{4}$/.test(origin)||!/^[A-Z]{4}$/.test(destination)||origin===destination)throw Error('Enter a valid origin and destination in the CDU.');
+  if(fmc.routeActivated!==true)throw Error('Activate and EXEC the route before exporting.');
+  if(source?.modified||Object.keys(fmc.pending??{}).length||fmc.routeActivationArmed===true||fmc.stage5AwaitingExec===true||fmc.stage6AwaitingExec===true)throw Error('EXEC or ERASE pending modifications before exporting.');
+  if(!plan||!Array.isArray(plan.legs)||!plan.legs.length)throw Error('An executed route with LEGS is required.');
+  if(plan.origin!==origin||plan.dest!==destination)throw Error('Route owner is not yet synchronized. Try again.');
+  const raw=String(name||fmc.active.CO_ROUTE||origin+destination).trim().toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9_-]{0,23}$/.test(raw))throw Error('Company route name must use 1–24 letters, numbers, hyphens or underscores.');
+  const t=fuel?.tanksKg,selected=training.selected;
+  if(!/^[A-Z]{4}$/.test(selected.icao??'')||!/^\d{2}[LRC]?$/.test(selected.runway??'')||![0,2,5,10].includes(selected.offsetNm))throw Error('The saved launch position is invalid.');
+  const entry={
+   schema:recorderSchema,version:1,companyRoute:raw,createdAt:new Date().toISOString(),trainingOnly:true,
+   origin,destination,airacCycle:String(source?.cycle??'UNKNOWN'),
+   start:pick(selected,['icao','runway','offsetNm']),aircraft:pick(profile,profileKeys),
+   inputs:pick(fmc,recordKeys),routeSource:pick(source,sourceKeys),
+   executedPlan:pick(plan,['origin','dest','originPoint','destinationPoint','legs','performance','revision','originResetRevision','planKey']),
+   weightAndFuel:{grossWeightKg:finite(flight?.massKg),zeroFuelWeightKg:finite(flight?.zeroFuelWeightKg),
+    tanksKg:t?{main1:finite(t.main1),main2:finite(t.main2),center:finite(t.center)}:null,totalFuelKg:finite(fuel?.totalFuelKg)},
+   completeness:{routeExecuted:true,legCount:plan.legs.length,discontinuities:plan.legs.filter(x=>x.type==='GAP').length,
+    performanceFields:Object.keys(fmc.active??{}).filter(k=>['ZFW','GW','CRZ_ALT','CI','COST_INDEX','RESERVES','FUEL','V1','VR','V2','FLAPS','OAT','SEL_TEMP','THR_RED','ACCEL_HT'].includes(k))}
+  };
+  const safe=clean(entry),encoded=JSON.stringify(safe,null,2);
+  if(encoded.length>1500000)throw Error('Selected route exceeds the company-route export size limit.');
+  return {entry:safe,encoded,filename:raw+'_'+origin+'-'+destination+'.json'};
+ }
+ function saveCompanyRoute(){
+  if(!recordMode)return;
+  try{
+   const fmc=window.B737UnifiedFmc?.snapshot?.(),source=window.B737CduSgRouteV1?.snapshot?.();
+   const training=api()?.getState?.(),flight=window.B737UnifiedFlightScenarioV1?.getState?.();
+   const plan=window.B737FmcTrainingGuidanceV1?.compile?.(fmc,source);
+   const result=createCompanyRoute(id('cduLabCompanyName')?.value,{fmc,source,plan,training,flight,
+    fuel:window.B737ISNCockpitV1?.getFuelSystem?.(),profile:window.B737AircraftProfileStore?.get?.()});
+   const file=new Blob([result.encoded],{type:'application/json'}),url=URL.createObjectURL(file),a=document.createElement('a');
+   a.href=url;a.download=result.filename;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   status('Exported '+result.filename+' · '+result.entry.completeness.legCount+' LEGS · upload this JSON to build a Company Route preset.');
+  }catch(e){status(e?.message||'Company Route export failed.');}
+ }
+
  // A visual-only exception for the focused FO station before LOAD. The
  // actual electrical/IRS/FMC providers remain cold and position-invalid.
  // Reuse the native renderer's own invalid-heading/track/map presentation.
@@ -156,7 +222,9 @@
   const start=id('cduLabPlay'),jump=id('cduLabJump');
   if(!start||!jump)return;
   start.textContent=s.running?'Pause':s.started?'Resume':'Start Flight';
-  start.disabled=busy||!s.loaded;
+  start.disabled=busy||!s.loaded||s.busy===true;
+  const co=id('cduLabCompanyRoute'),coLoad=id('cduLabCompanyLoad');
+  if(co&&coLoad)coLoad.disabled=busy||s.busy===true||s.running===true||!co.value;
   const target=id('cduLabTarget');
   const targets=bridge?.jumpTargets?.()??[];
   const key=JSON.stringify(targets);
@@ -211,6 +279,13 @@
   const bar=header(),button=toggle();
   if(!bar||!button)return;
   setToolbar(true);
+  if(recordMode){
+   const group=id('cduLabCompanyRecorder');
+   if(group){group.hidden=false;group.style.removeProperty('display');id('cduLabCompanyExport')?.addEventListener('click',saveCompanyRoute);}
+   const title=bar.querySelector('h1');if(title)title.textContent='CDU Standalone · Company Route Recorder';
+   document.title='CDU Standalone · Company Route Recorder';
+  }
+
   button.addEventListener('click',()=>setToolbar(doc.dataset.foLabToolbar==='closed',true));
   document.addEventListener('click',outsideToolbar,true);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&doc.dataset.foLabToolbar==='open'){setToolbar(false,true);}});
@@ -221,6 +296,15 @@
   position.addEventListener('change',render);
   target.addEventListener('change',render);
   id('cduLabLoad').addEventListener('click',()=>action(b=>{status('Loading prepared aircraft position…');return b.load({icao:airport.value,runway:runway.value,offsetNm:Number(position.value)});}));
+  const co=id('cduLabCompanyRoute'),coLoad=id('cduLabCompanyLoad');
+  const companyRows=api()?.companyRouteList?.()??[];
+  replaceOptions(co,companyRows.map(x=>[x.code,x.code+' · '+x.origin+'–'+x.destination]),'Select CO ROUTE');
+  co.disabled=!companyRows.length;co.addEventListener('change',render);
+  coLoad.addEventListener('click',()=>action(async b=>{
+   status('Loading Company Route '+co.value+'…');const r=await b.loadCompanyRoute(co.value);
+   if(r?.ok){airport.value=r.icao;await runways();runway.value=r.runway;position.value=String(r.offsetNm);}
+   return r;
+  }));
   id('cduLabPlay').addEventListener('click',()=>action(b=>{
    const s=b.getState();return s.running?b.pause():s.started?b.resume():b.start();
   }));

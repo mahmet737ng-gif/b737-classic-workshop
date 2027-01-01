@@ -129,14 +129,11 @@ try{
    node(id,'DC',e.feed.tr[id],[feed],{volts:28});edge(feed,id,e.feed.tr[id],'AC_TO_DC');
   }
   for(const side of [1,2]){
-   const feeds=['TR'+side];if(e.feed.tie)feeds.push('TR'+(side===1?2:1));
-   const active=feeds.filter(id=>nodes[id].powered===true);
-   node('DC_'+side,'DC',e.bus['dc'+side],active,{volts:28},
-    e.bus['dc'+side]===null?'TR3_BACKUP_ROUTE_UNVERIFIED':null);
-   for(const id of ['TR1','TR2'])edge(id,'DC_'+side,feeds.includes(id)&&nodes[id].powered,
-    id==='TR'+side?'NORMAL_DC_FEED':'VIA_DC_TIE');
-   // Preserve the unresolved TR3 backup route; never invent a relay path.
-   edge('TR3','DC_'+side,e.bus['dc'+side]===null?null:false,'UNVERIFIED_BACKUP');
+   const own='TR'+side,other='TR'+(side===1?2:1);
+   const active=e.feed.dcSources?.[side]??(e.bus['dc'+side]===true?[own,...(e.feed.tie?[other]:[])].filter(id=>nodes[id].powered===true):[]);
+   node('DC_'+side,'DC',e.bus['dc'+side],active,{volts:28},null);
+   for(const id of ['TR1','TR2'])edge(id,'DC_'+side,active.includes(id),id===own?'NORMAL_DC_FEED':'VIA_DC_TIE');
+   edge('TR3','DC_'+side,active.includes('TR3'),side===1?'DIODE_VIA_R9':'ISOLATION_DIODE_BACKUP');
   }
   // A live battery charger can supply HOT BATTERY BUS even when the cell
   // charge is exhausted. Keep charger and battery as distinct source nodes.
@@ -183,7 +180,7 @@ try{
   const dc=id=>({volts:nodes[id].volts,amps:nodes[id].amps});
   const ac=id=>({volts:nodes[id].volts,cps:nodes[id].hz});
   const sources={DC:{'STBY PWR':dc('DC_STANDBY'),'BAT BUS':dc('BATTERY_BUS'),BAT:dc('BATTERY'),
-    'APU BAT':{volts:null,amps:null},TR1:dc('TR1'),TR2:dc('TR2'),TR3:dc('TR3')},
+    'APU BAT':{volts:null,amps:null},TR1:{volts:nodes.DC_1.volts,amps:nodes.TR1.powered?nodes.TR1.amps:0},TR2:{volts:nodes.DC_2.volts,amps:nodes.TR2.powered?nodes.TR2.amps:0},TR3:dc('TR3')},
    AC:{'STBY PWR':ac('AC_STANDBY'),'GND PWR':ac('EXT'),GEN1:ac('GEN1'),
     'APU GEN':ac('APU'),GEN2:ac('GEN2'),INV:ac('INVERTER'),TEST:{volts:null,cps:null}}};
   const qa=copy(e.qa);
@@ -266,7 +263,7 @@ try{
   const profiler=root.B737InteractionProfilerV1;
   const profileStart=profiler?performance.now():0;
   const p=owner();if(!p?.getElectricalState||!p?.getState)return null;
-  const state=p.getElectricalState(),electrical=p.getLiveElectrical?.()??p.getState().state.electrical;
+  const state=p.getElectricalState(),electrical=p.getState().state.electrical;
   const sourceAPU=p.getECUState?.()?.apu?.generator;
   // Read ONLY the authoritative APU ECU generator terminal values, never the
   // GEN1/GEN2 status or selected BUS. Null preserves legacy model fallback.
@@ -565,7 +562,7 @@ try{
  function paint(){
   if(!ui||!current)return;
   const c=current.coverage;
-  const text='MRG CL '+c.sourceRows+' mapped / '+c.logicalDevices+' devices · '+c.NORMAL+' NORMAL · '+c.OFF+
+  const text='MRG CL '+c.sourceRows+' reference + '+(c.supplementalRows??0)+' supplemental / '+c.logicalDevices+' devices · '+c.NORMAL+' NORMAL · '+c.OFF+
    ' OFF · '+c.DEGRADED+' DEGRADED · '+c.UNKNOWN+' UNKNOWN · '+c.NOT_INSTALLED+' N/A';
   if(summary.textContent!==text)summary.textContent=text;
   if(!ui.open)return; // opening the details is the only costly DOM paint
@@ -576,7 +573,7 @@ try{
   for(const x of vals.slice(0,limit)){
    const tr=row(x.name+' ['+x.id+']',x.feedBus+' '+x.feedVoltage,
     x.powerState,x.cbState,x.impact,rowsBody);
-   tr.title='MRG IV.6 p.'+x.source.printedPage+' · '+x.quality;
+   tr.title=x.source.reference+' p.'+x.source.printedPage+' · '+x.quality;
   }
   const label=ui.querySelector('[data-summary-count]');
   if(label)label.textContent='Showing '+Math.min(limit,vals.length)+' / '+vals.length+' consumers';
@@ -625,13 +622,20 @@ try{
   const input=electricalInputs();if(!input)return null;
   const config=configuration(),cb=root.B737UnifiedCB;
   if(!config)return null;
-  const key=JSON.stringify([input.live.bus,input.live.busClassOutages||[],
+  const p8Circuits=root.B737P8OwnerV1?.read?.()?.circuitViews?.map(c=>[c.id,c.pulled,c.tripped])??[];
+  const key=JSON.stringify([input.live.bus,input.live.feed?.tr,input.live.feed?.dcSources,input.live.busClassOutages||[],p8Circuits,
    input.state.config?.onGround??null,input.state.config?.groundPowerAttached??null,
    input.state.config?.groundPowerQualityGood??null,
    cb?.revision??null,config]);
   if(!force&&key===signature)return current;
   const snapshot=Core.project({index,electrical:input.live,electricalState:input.state,
-   ...config,cbAvailable:id=>cb?.available?.(id)??null});
+   ...config,cbAvailable:id=>{
+    if(id.startsWith('@')){
+     let key=id.slice(1).replaceAll('~','|').replace('|ACTIVE|','|'+config.pressurization+'|');
+     return cb?.closed?.(key)??null;
+    }
+    return cb?.available?.(id)??null;
+   }});
   current=snapshot;signature=key;
   const delta=dispatcher.publish(snapshot,{reason:'ELECTRICAL_CB_OR_PROFILE_CHANGE'});
   build();if(delta.changed)paint();
@@ -673,7 +677,7 @@ try{
  });
  for(const event of ['b737:electrical-distribution-changed','b737:cb-state-change',
   'b737:aircraft-profile-change','b737:engine-indication-view',
-  'b737:electrical-owner-ready','b737:bus-failure-injection-changed'])
+  'b737:electrical-owner-ready','b737:bus-failure-injection-changed','b737:p8-authoritative-state'])
   root.addEventListener(event,()=>{if(index)refresh();});
  if(document.readyState==='loading')
   document.addEventListener('DOMContentLoaded',load,{once:true});
@@ -841,7 +845,7 @@ try{
   return null;
  }
  function save(){
-  if(!attached)return;
+  if(!attached||root.B737CrewAuthorityV1?.isFollower()===true)return;
   try{localStorage.setItem(STORE,JSON.stringify({schema:'b737-saved-battery/1',state:owner().getElectricalState().battery}));savedAt=Date.now();}
   catch(error){if(readout)readout.dataset.persistence='UNAVAILABLE';}
  }
@@ -1007,7 +1011,7 @@ try{
   return bus?.generator1===true||bus?.generator2===true||bus?.groundService===true;
  }
  function electrical(){
-  try{const p=owner();return p?.getLiveElectrical?.()??p?.getState?.()?.state?.electrical??null;}
+  try{return owner()?.getState?.()?.state?.electrical||null;}
   catch(error){console.warn('BAT RECHARGE source state unavailable:',error);return null;}
  }
  function update(){

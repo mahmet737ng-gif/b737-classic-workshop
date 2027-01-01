@@ -10,7 +10,7 @@
 })(typeof globalThis!=='undefined'?globalThis:null,function(Base){
  'use strict';
  if(!Base?.project||!Base.CATALOG)throw Error('ATA24 V1 model is required');
- const VERSION='ATA24-LOAD-DYNAMICS-0002';
+ const VERSION='ATA24-LOAD-DYNAMICS-0003';
  const AC_CONVERSION=28/(Math.sqrt(3)*200*0.82*0.90);
  const MOTOR_IDS=new Set(Base.CATALOG.filter(x=>x.system==='FUEL'||x.system==='HYDRAULIC'||
   x.id==='EQUIP_COOL_SUP'||x.id==='EQUIP_COOL_EXH'||x.id==='RECIRC_FAN').map(x=>x.id));
@@ -60,34 +60,21 @@
    if(circuits[old.id]&&globalThis.B737UnifiedCB?.available(circuits[old.id])===false){factor=0;reason='PROTECTED_CIRCUIT_CB_OPEN';}
    const amps=old.active?round(old.nominalA*factor):0;
    const active=old.active&&amps>0;
-   const row={...old,active,currentA:amps,source:active?old.source:null,
+   const row={...old,active,currentA:amps,source:active?old.source:null,sourceAllocations:active?old.sourceAllocations:[],
     dutyFactor:round(factor),demandModel:reason};
    loads.push(row);
-   if(!active||!row.source||!Object.hasOwn(sourceAmps,row.source))continue;
-   sourceAmps[row.source]+=row.unit==='AC_GEN_EQUIV_A'?amps:amps*AC_CONVERSION;
-   if(row.unit==='DC_28V_A'){
-    // Keep V1's TR assignment as the authoritative electrical routing owner.
-    const original=Base.CATALOG.find(x=>x.id===row.id);
-    const b=original?.bus;
-    const e=input.electrical;
-    const feed=e?.feed;
-    let tr=null;
-    if(b==='dc1'||b==='dc2'){
-     const side=b==='dc1'?1:2,main='TR'+side,other='TR'+(3-side);
-     tr=feed.tr[main]?main:feed.tie&&feed.tr[other]?other:null;
-    }else if(b==='battery')tr=feed.tr.TR3?'TR3':null;
-    else if(b==='dcStandby')tr=feed.standbyFeed==='TRANSFER1_DC1'?
-      (feed.tr.TR1?'TR1':feed.tie&&feed.tr.TR2?'TR2':null):feed.tr.TR3?'TR3':null;
-    if(tr)trAmps[tr]+=amps;
+   if(!active)continue;
+   // Reuse the canonical V1 source allocations after load/duty scaling.
+   // Preserve DC amps vs equivalent AC generator amps as distinct units.
+   for(const a of row.sourceAllocations||[]){
+    const current=amps*a.share;
+    if(row.unit==='DC_28V_A'&&a.rectifier)trAmps[a.rectifier]+=current;
+    if(Object.hasOwn(sourceAmps,a.source))sourceAmps[a.source]+=row.unit==='AC_GEN_EQUIV_A'?current:current*AC_CONVERSION;
    }
   }
-  const bat=input.battery;
-  if(bat&&Number.isFinite(bat.chargerA)&&input.electrical.feed.tr.TR3){
-   trAmps.TR3+=bat.chargerA;
-   const chargingSource=input.electrical.source[2];
-   if(chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
-    sourceAmps[chargingSource]+=bat.chargerA*AC_CONVERSION;
-  }
+  const bat=input.battery,chargingSource=base.chargingSource;
+  if(bat&&Number.isFinite(bat.chargerA)&&bat.chargerA>0&&chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
+   sourceAmps[chargingSource]+=bat.chargerA*AC_CONVERSION;
   for(const key of Object.keys(sourceAmps))sourceAmps[key]=round(sourceAmps[key]);
   for(const key of Object.keys(trAmps))trAmps[key]=round(trAmps[key]);
   const apuLimitA=input.onGround===false?125:150;

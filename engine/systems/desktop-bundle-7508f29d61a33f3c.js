@@ -315,7 +315,7 @@ try{
  if(root)root.B737ElectricalDemandEstimateV1=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
- const VERSION='ATA24-LOAD-EST-0001';
+ const VERSION='ATA24-LOAD-ROUTING-0003';
  const entry=(id,label,system,bus,kind,amps,control=null,states=['ON'])=>
   Object.freeze({id,label,system,bus,kind,amps,control,states:Object.freeze(states)});
  const CATALOG=Object.freeze([
@@ -324,43 +324,43 @@ try{
   entry('FMC_L','FMC/CDU L','AVIONICS','dc1','DC',2.5),
   entry('FMC_R','FMC/CDU R','AVIONICS','dc2','DC',2.5),
   entry('STANDBY_BASE','Essential DC standby','STANDBY','dcStandby','DC',8),
-  entry('FUEL_1_FWD','Fuel No.1 FWD','FUEL','transfer1','AC',5.5,'fuel-1-fwd'),
+  entry('FUEL_1_FWD','Fuel No.1 FWD','FUEL','main1','AC',5.5,'fuel-1-fwd'),
   entry('FUEL_1_AFT','Fuel No.1 AFT','FUEL','transfer1','AC',5.5,'fuel-1-aft'),
-  entry('FUEL_2_FWD','Fuel No.2 FWD','FUEL','transfer2','AC',5.5,'fuel-2-fwd'),
+  entry('FUEL_2_FWD','Fuel No.2 FWD','FUEL','main2','AC',5.5,'fuel-2-fwd'),
   entry('FUEL_2_AFT','Fuel No.2 AFT','FUEL','transfer2','AC',5.5,'fuel-2-aft'),
-  entry('FUEL_CENTER_L','Fuel CENTER L','FUEL','transfer1','AC',7,'fuel-center-l'),
-  entry('FUEL_CENTER_R','Fuel CENTER R','FUEL','transfer2','AC',7,'fuel-center-r'),
-  entry('HYD_ELEC_1','Hydraulic ELEC 1','HYDRAULIC','transfer1','AC',29,'hyd-elec-1'),
-  entry('HYD_ELEC_2','Hydraulic ELEC 2','HYDRAULIC','transfer2','AC',29,'hyd-elec-2'),
+  entry('FUEL_CENTER_L','Fuel CENTER L','FUEL','main2','AC',7,'fuel-center-l'),
+  entry('FUEL_CENTER_R','Fuel CENTER R','FUEL','main1','AC',7,'fuel-center-r'),
+  entry('HYD_ELEC_1','Hydraulic ELEC 1','HYDRAULIC','generator1','AC',29,'hyd-elec-1'),
+  entry('HYD_ELEC_2','Hydraulic ELEC 2','HYDRAULIC','generator2','AC',29,'hyd-elec-2'),
   entry('WIN_L_FWD','Window L FWD heater','ANTI_ICE','generator1','AC',9,'window-l-fwd'),
   entry('WIN_L_SIDE','Window L SIDE heater','ANTI_ICE','generator2','AC',5,'window-l-side'),
   entry('WIN_R_FWD','Window R FWD heater','ANTI_ICE','generator2','AC',9,'window-r-fwd'),
   entry('WIN_R_SIDE','Window R SIDE heater','ANTI_ICE','generator1','AC',5,'window-r-side'),
   entry('PITOT_A','Pitot/static heat A','ANTI_ICE','transfer1','AC',7,'pitot-a'),
   entry('PITOT_B','Pitot/static heat B','ANTI_ICE','transfer2','AC',7,'pitot-b'),
-  entry('EQUIP_COOL_SUP','Equipment cooling supply fan','AIR_COND','transfer1','AC',5.5),
-  entry('EQUIP_COOL_EXH','Equipment cooling exhaust fan','AIR_COND','transfer2','AC',5.5),
+  entry('EQUIP_COOL_SUP','Equipment cooling supply fan','AIR_COND','main1','AC',5.5),
+  entry('EQUIP_COOL_EXH','Equipment cooling exhaust fan','AIR_COND','groundService','AC',5.5),
   entry('RECIRC_FAN','Recirculation fan','AIR_COND','transfer1','AC',6.5,'recirc-fan',['AUTO','ON']),
-  entry('PACK_L_CTL','PACK L electrical controls (bleed-air pack)','AIR_COND','dc1','DC',1.2,'pack-l',['AUTO','HIGH']),
-  entry('PACK_R_CTL','PACK R electrical controls (bleed-air pack)','AIR_COND','dc2','DC',1.2,'pack-r',['AUTO','HIGH']),
+  entry('PACK_L_CTL','PACK L electrical controls (bleed-air pack)','AIR_COND','battery','DC',1.2,'pack-l',['AUTO','HIGH']),
+  entry('PACK_R_CTL','PACK R electrical controls (bleed-air pack)','AIR_COND','battery','DC',1.2,'pack-r',['AUTO','HIGH']),
   entry('BLEED_1_VALVE','Engine bleed 1 control','PNEUMATIC','dc1','DC',0.4,'bleed-eng-1'),
   entry('BLEED_2_VALVE','Engine bleed 2 control','PNEUMATIC','dc2','DC',0.4,'bleed-eng-2'),
   entry('BLEED_APU_VALVE','APU bleed valve control','PNEUMATIC','battery','DC',0.4,'bleed-apu'),
   entry('ENG_AI_1_VALVE','Engine anti-ice 1 valve controls','ANTI_ICE','dc1','DC',0.5,'engine-anti-ice-1'),
   entry('ENG_AI_2_VALVE','Engine anti-ice 2 valve controls','ANTI_ICE','dc2','DC',0.5,'engine-anti-ice-2'),
-  entry('WING_AI_VALVE','Wing anti-ice valve controls','ANTI_ICE','dc1','DC',0.6,'wing-anti-ice'),
+  entry('WING_AI_VALVE','Wing anti-ice valve controls','ANTI_ICE','battery','DC',0.6,'wing-anti-ice'),
   entry('YAW_DAMPER','Yaw damper controls','FLIGHT_CONTROLS','dc1','DC',1.3,'yaw-damper'),
   entry('OUTFLOW_MAN','Manual outflow DC drive (moving)','PRESSURIZATION','dcStandby','DC',2.8,'outflow-manual',['OPEN','CLOSE']),
   entry('GALLEY_1','Galley heaters group L','GALLEY','main1','AC',29,'galley'),
   entry('GALLEY_2','Galley heaters group R','GALLEY','main2','AC',29,'galley'),
-  entry('LANDING_L','Landing lights outboard L','LIGHTING','transfer1','AC',4,'landing-out-l',['ON','EXTEND']),
-  entry('LANDING_R','Landing lights outboard R','LIGHTING','transfer2','AC',4,'landing-out-r',['ON','EXTEND']),
-  entry('LANDING_IN_L','Landing light inboard L','LIGHTING','transfer1','AC',4,'landing-in-l'),
-  entry('LANDING_IN_R','Landing light inboard R','LIGHTING','transfer2','AC',4,'landing-in-r'),
-  entry('TAXI','Taxi light','LIGHTING','transfer1','AC',2.3,'taxi'),
-  entry('TURNOFF_L','Runway turnoff L','LIGHTING','transfer1','AC',2,'runway-turnoff-l'),
-  entry('TURNOFF_R','Runway turnoff R','LIGHTING','transfer2','AC',2,'runway-turnoff-r'),
-  entry('LOGO','Logo lights','LIGHTING','transfer2','AC',2,'logo'),
+  entry('LANDING_L','Landing lights outboard L','LIGHTING','main1','AC',4,'landing-out-l',['ON','EXTEND']),
+  entry('LANDING_R','Landing lights outboard R','LIGHTING','main2','AC',4,'landing-out-r',['ON','EXTEND']),
+  entry('LANDING_IN_L','Landing light inboard L','LIGHTING','main2','AC',4,'landing-in-l'),
+  entry('LANDING_IN_R','Landing light inboard R','LIGHTING','main1','AC',4,'landing-in-r'),
+  entry('TAXI','Taxi light','LIGHTING','main1','AC',2.3,'taxi'),
+  entry('TURNOFF_L','Runway turnoff L','LIGHTING','main1','AC',2,'runway-turnoff-l'),
+  entry('TURNOFF_R','Runway turnoff R','LIGHTING','main2','AC',2,'runway-turnoff-r'),
+  entry('LOGO','Logo lights','LIGHTING','main2','AC',2,'logo'),
   entry('STROBE','Strobes','LIGHTING','transfer2','AC',1.2,'strobe'),
   entry('BEACON','Anti-collision beacon','LIGHTING','transfer1','AC',1.4,'anti-collision'),
   entry('WING_LIGHTS','Wing illumination','LIGHTING','transfer1','AC',1.1,'wing-lights'),
@@ -377,74 +377,76 @@ try{
   if(!toggles||typeof toggles!=='object'||Array.isArray(toggles))throw Error('Overhead toggle map required');
   const bus=electrical.bus,feed=electrical.feed,source=electrical.source;
   const sourceAmps={GEN1:0,GEN2:0,APU:0,EXT:0},trAmps={TR1:0,TR2:0,TR3:0};
-  function pathFor(name){
+  // The actual V7 feed graph is the only TR routing authority.
+  // MRG IV.6 p.162: parallel TR1 and TR2 share the DC load; model equal
+  // current sharing while R9 is closed. No voltage/current measurement claim.
+  const sourceForAC=name=>{
    if(['generator1','generator2','main1','main2','transfer1','transfer2'].includes(name)){
     const side=name.endsWith('1')?1:2;
-    if(name.startsWith('transfer')){
-     const parent=feed.transferSource[side];
-     if(!parent)return null;
-     return source[parent.endsWith('1')?1:2];
-    }
+    if(name.startsWith('transfer')){const parent=feed.transferSource[side];return parent?source[parent.endsWith('1')?1:2]:null;}
     return source[side]||null;
    }
    if(name==='groundService')return source[1]||'EXT';
-   if(name==='acStandby')return feed.standbyFeed==='TRANSFER1_DC1'?pathFor('transfer1'):'BATTERY_INVERTER';
-   if(name==='dc1'||name==='dc2'){
-    const side=name==='dc1'?1:2,primary='TR'+side,other='TR'+(3-side);
-    return feed.tr[primary]?pathFor('transfer'+side):
-     feed.tie&&feed.tr[other]?pathFor('transfer'+(3-side)):null;
-   }
-   if(name==='dcStandby')return feed.standbyFeed==='TRANSFER1_DC1'?pathFor('dc1'):'BATTERY';
-   if(name==='battery'||name==='hotBattery'||name==='switchedHotBattery')
-    return feed.tr.TR3&&feed.standbyFeed!=='BATTERY_SELECTOR'?pathFor('main2'):'BATTERY';
+   if(name==='acStandby')return feed.standbyFeed==='TRANSFER1_DC1'?sourceForAC('transfer1'):'BATTERY_INVERTER';
    return null;
-  }
-  function trFor(name){
-   if(name==='dc1'||name==='dc2'){
-    const side=name.endsWith('1')?1:2,primary='TR'+side,other='TR'+(3-side);
-    return feed.tr[primary]?primary:feed.tie&&feed.tr[other]?other:null;
+  };
+  const make=(from,rectifier=null,share=1)=>({source:from,rectifier,share});
+  const fromTr=id=>sourceForAC(id==='TR3'?'main2':id==='TR1'?'transfer1':'transfer2');
+  const route=busName=>{
+   if(busName==='dc1'||busName==='dc2'){
+    const side=busName==='dc1'?1:2,own='TR'+side,other='TR'+(3-side);
+    const ids=feed.dcSources?.[side]??[...(feed.tr[own]?[own]:[]),...(feed.tie&&feed.tr[other]?[other]:[])];
+    return ids.filter(id=>feed.tr[id]&&fromTr(id)).map(id=>make(fromTr(id),id,1/ids.length));
    }
-   if(name==='battery')return feed.tr.TR3?'TR3':null;
-   if(name==='dcStandby')return feed.standbyFeed==='TRANSFER1_DC1'?trFor('dc1'):feed.tr.TR3?'TR3':null;
-   return null;
-  }
+   if(busName==='dcStandby')return route(feed.standbyFeed==='TRANSFER1_DC1'?'dc1':'battery');
+   if(busName==='battery'&&feed.tr.TR3&&feed.standbyFeed!=='BATTERY_SELECTOR')
+    return fromTr('TR3')?[make(fromTr('TR3'),'TR3')]:[];
+   if(['battery','hotBattery','switchedHotBattery'].includes(busName)){
+    const gen=feed.hotBatterySource==='CHARGER'?sourceForAC(feed.chargerSource==='GROUND_SERVICE'?'groundService':'main2'):null;
+    return [make(gen||'BATTERY')];
+   }
+   const ac=sourceForAC(busName);return ac?[make(ac)]:[];
+  };
+  const chargingSource=feed.chargerSource==='GROUND_SERVICE'?sourceForAC('groundService'):
+   feed.chargerSource==='MAIN_2'?sourceForAC('main2'):null;
+  const pumpControls={FUEL_1_FWD:'dc2',FUEL_1_AFT:'dc1',FUEL_2_FWD:'dc1',FUEL_2_AFT:'dc2',FUEL_CENTER_L:'dc1',FUEL_CENTER_R:'dc2',HYD_ELEC_1:'dc2',HYD_ELEC_2:'dc1'};
+  const cooling=(id,b)=>{
+   if(id==='EQUIP_COOL_SUP')return {bus:['ALTN','ALTERNATE'].includes(toggles['equip-cooling-supply'])?'main2':b,control:'battery'};
+   if(id==='EQUIP_COOL_EXH')return {bus:['ALTN','ALTERNATE'].includes(toggles['equip-cooling-exhaust'])?'main2':b,control:'dc2'};
+   return {bus:b,control:pumpControls[id]??null};
+  };
   const records=[];
   for(const spec of CATALOG){
    const selection=spec.control===null?true:spec.states.includes(toggles[spec.control]);
    const thermostatic=WM[spec.id]&&windowHeat?.channels?
     windowHeat.channels[WM[spec.id]]?.heaterPower===true:true;
    const commanded=selection&&thermostatic&&!(spec.system==='GALLEY'&&electrical.galleyShed);
-   const powered=bus[spec.bus]===true;
-   const active=Boolean(commanded&&powered),suppliedFrom=active?pathFor(spec.bus):null;
-   // If the V7 network cannot determine a path, DO NOT charge a fictional generator.
-   const measured=active&&suppliedFrom!==null;
-   const amps=measured?spec.amps:0;
-   const tr=measured&&spec.kind==='DC'?trFor(spec.bus):null;
-   if(tr)trAmps[tr]+=amps;
-   const genEquivalent=spec.kind==='AC'?amps:
-    // Three-phase 200V source, PF=0.82, rectification conversion eff=0.90.
-    amps*28/(Math.sqrt(3)*200*0.82*0.90);
-   if(measured&&Object.hasOwn(sourceAmps,suppliedFrom))sourceAmps[suppliedFrom]+=genEquivalent;
-   records.push({id:spec.id,label:spec.label,system:spec.system,bus:spec.bus,
+   const selected=cooling(spec.id,spec.bus);
+   const powered=bus[selected.bus]===true&&(!selected.control||bus[selected.control]===true);
+   const routes=commanded&&powered?route(selected.bus):[];
+   const measured=routes.length>0,amps=measured?spec.amps:0;
+   const genEquivalent=spec.kind==='AC'?amps:amps*28/(Math.sqrt(3)*200*0.82*0.90);
+   for(const a of routes){
+    if(a.rectifier&&spec.kind==='DC')trAmps[a.rectifier]+=amps*a.share;
+    if(Object.hasOwn(sourceAmps,a.source))sourceAmps[a.source]+=genEquivalent*a.share;
+   }
+   records.push({id:spec.id,label:spec.label,system:spec.system,bus:selected.bus,controlBus:selected.control,
     unit:spec.kind==='AC'?'AC_GEN_EQUIV_A':'DC_28V_A',nominalA:spec.amps,
     commanded,energized:powered,active:measured,currentA:round(amps),
-    source:measured?suppliedFrom:null,sourceEvidence:'ASSUMED_EQUIPMENT_BUS_FOR_TRAINING'});
+    source:measured?routes[0].source:null,sourceAllocations:routes,sourceEvidence:'TRAINING_DEMAND_ESTIMATE_MRG_FEEDS_WHERE_KNOWN'});
   }
   // The installed battery dynamics engine owns BAT current and actual charge.
   // It already integrates standby, IRS, panel, inverter and APU starter loads.
   // This ledger must not simulate a second independent battery capacity.
-  if(battery&&valid(battery.chargerA)&&feed.tr.TR3)trAmps.TR3+=battery.chargerA;
-  if(battery&&valid(battery.chargerA)&&feed.tr.TR3){
-   const chargingSource=pathFor('main2');
-   if(chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
-    sourceAmps[chargingSource]+=battery.chargerA*28/(Math.sqrt(3)*200*0.82*0.90);
-  }
+  // The battery charger is a separate AC-fed converter, not TR3.
+  if(battery&&valid(battery.chargerA)&&battery.chargerA>0&&chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
+   sourceAmps[chargingSource]+=battery.chargerA*28/(Math.sqrt(3)*200*0.82*0.90);
   for(const key of Object.keys(sourceAmps))sourceAmps[key]=round(sourceAmps[key]);
   for(const key of Object.keys(trAmps))trAmps[key]=round(trAmps[key]);
   const sourceTotals={...sourceAmps};
   const sourceToBus={1:source[1],2:source[2]};
   return {schema:'b737-approx-electrical-demand/1',version:VERSION,loads:records,
-   sourceAmps,sourceToBus,trAmps,
+   sourceAmps,sourceToBus,trAmps,chargingSource,
    batteryAmps:valid(battery?.ammeterA)?battery.ammeterA:null,
    chargingAmps:valid(battery?.chargerA)?battery.chargerA:null,
    totals:{sourceGenAmps:round(Object.values(sourceTotals).reduce((a,b)=>a+b,0)),
@@ -476,7 +478,7 @@ try{
 })(typeof globalThis!=='undefined'?globalThis:null,function(Base){
  'use strict';
  if(!Base?.project||!Base.CATALOG)throw Error('ATA24 V1 model is required');
- const VERSION='ATA24-LOAD-DYNAMICS-0002';
+ const VERSION='ATA24-LOAD-DYNAMICS-0003';
  const AC_CONVERSION=28/(Math.sqrt(3)*200*0.82*0.90);
  const MOTOR_IDS=new Set(Base.CATALOG.filter(x=>x.system==='FUEL'||x.system==='HYDRAULIC'||
   x.id==='EQUIP_COOL_SUP'||x.id==='EQUIP_COOL_EXH'||x.id==='RECIRC_FAN').map(x=>x.id));
@@ -526,34 +528,21 @@ try{
    if(circuits[old.id]&&globalThis.B737UnifiedCB?.available(circuits[old.id])===false){factor=0;reason='PROTECTED_CIRCUIT_CB_OPEN';}
    const amps=old.active?round(old.nominalA*factor):0;
    const active=old.active&&amps>0;
-   const row={...old,active,currentA:amps,source:active?old.source:null,
+   const row={...old,active,currentA:amps,source:active?old.source:null,sourceAllocations:active?old.sourceAllocations:[],
     dutyFactor:round(factor),demandModel:reason};
    loads.push(row);
-   if(!active||!row.source||!Object.hasOwn(sourceAmps,row.source))continue;
-   sourceAmps[row.source]+=row.unit==='AC_GEN_EQUIV_A'?amps:amps*AC_CONVERSION;
-   if(row.unit==='DC_28V_A'){
-    // Keep V1's TR assignment as the authoritative electrical routing owner.
-    const original=Base.CATALOG.find(x=>x.id===row.id);
-    const b=original?.bus;
-    const e=input.electrical;
-    const feed=e?.feed;
-    let tr=null;
-    if(b==='dc1'||b==='dc2'){
-     const side=b==='dc1'?1:2,main='TR'+side,other='TR'+(3-side);
-     tr=feed.tr[main]?main:feed.tie&&feed.tr[other]?other:null;
-    }else if(b==='battery')tr=feed.tr.TR3?'TR3':null;
-    else if(b==='dcStandby')tr=feed.standbyFeed==='TRANSFER1_DC1'?
-      (feed.tr.TR1?'TR1':feed.tie&&feed.tr.TR2?'TR2':null):feed.tr.TR3?'TR3':null;
-    if(tr)trAmps[tr]+=amps;
+   if(!active)continue;
+   // Reuse the canonical V1 source allocations after load/duty scaling.
+   // Preserve DC amps vs equivalent AC generator amps as distinct units.
+   for(const a of row.sourceAllocations||[]){
+    const current=amps*a.share;
+    if(row.unit==='DC_28V_A'&&a.rectifier)trAmps[a.rectifier]+=current;
+    if(Object.hasOwn(sourceAmps,a.source))sourceAmps[a.source]+=row.unit==='AC_GEN_EQUIV_A'?current:current*AC_CONVERSION;
    }
   }
-  const bat=input.battery;
-  if(bat&&Number.isFinite(bat.chargerA)&&input.electrical.feed.tr.TR3){
-   trAmps.TR3+=bat.chargerA;
-   const chargingSource=input.electrical.source[2];
-   if(chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
-    sourceAmps[chargingSource]+=bat.chargerA*AC_CONVERSION;
-  }
+  const bat=input.battery,chargingSource=base.chargingSource;
+  if(bat&&Number.isFinite(bat.chargerA)&&bat.chargerA>0&&chargingSource&&Object.hasOwn(sourceAmps,chargingSource))
+   sourceAmps[chargingSource]+=bat.chargerA*AC_CONVERSION;
   for(const key of Object.keys(sourceAmps))sourceAmps[key]=round(sourceAmps[key]);
   for(const key of Object.keys(trAmps))trAmps[key]=round(trAmps[key]);
   const apuLimitA=input.onGround===false?125:150;
@@ -607,7 +596,7 @@ try{
   let toggles={};
   try{toggles=frame?.contentWindow?.B737OverheadToggles?.getState?.()||{};}catch{}
   const windowHeat=root.B737WindowHeatUnifiedV1?.getOutput?.()||null;
-  return {electrical:cockpit.getLiveElectrical?.()??cockpit.getState().state.electrical,
+  return {electrical:cockpit.getState().state.electrical,
    toggles,windowHeat,battery:cockpit.getLiveBattery?.()||root.B737InstalledBattery?.snapshot?.()||null,
    onGround:cockpit.getElectricalState?.()?.config?.onGround!==false};
  }

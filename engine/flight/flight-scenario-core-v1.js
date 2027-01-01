@@ -157,7 +157,8 @@
    altitudeFt:alt,radioAltitudeFt:Math.max(0,alt-runwayElevationFt),
    elevationFt:runwayElevationFt,iasKt:speed,tasKt:speed,
    gsKt:speed,trueHeadingDeg:heading,trueTrackDeg:heading,
-   bankDeg:bank,pitchDeg:ground?0:vs>100?3:vs< -100?-2:2,vsFpm:ground?0:vs,
+   bankDeg:bank,pitchDeg:ground?0:(Laws?.pitchForVs?.(vs,speed,{airborne:true,iasKt:speed,
+    altitudeFt:alt,flapActual:0,massKg:config.massKg,model:config.model,bankDeg:bank})??(vs>100?3:vs< -100?-2:2)),vsFpm:ground?0:vs,
    glideslopeBelowDots:gsBelowDots,flapLever:0,flapActual:0,slatsFull:false,autoSlatTrainingFraction:0,
    massKg:config.massKg===undefined?null:finite(config.massKg,30000,75000,'MASS_KG'),
    // Arm on the takeoff roll, independently of startup preset and the A/P.
@@ -564,7 +565,7 @@
     // One capture profile owns ACTUAL vertical motion and the FCC director
     // uses its very same V/S. Roll still follows the ordinary AFDS controller.
     // Constant vertical deceleration is deliberate trainer behavior.
-    const pitchDemand=Laws?.pitchForVs?.(captureStep.vsFpm,s.tasKt);
+    const pitchDemand=Laws?.pitchForVs?.(captureStep.vsFpm,s.tasKt,s);
     if(Number.isFinite(pitchDemand))
      s.pitchDeg=clamp(state.pitchDeg+
       clamp(pitchDemand-state.pitchDeg,-1.6*dt,1.6*dt),-10,15);

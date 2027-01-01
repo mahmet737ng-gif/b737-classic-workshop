@@ -695,6 +695,7 @@ try{
   const fcomState=fcom32?.makeSeatState?.();
   for(const seat of SEATS){state[seat]=core.initial();state[seat].seat=seat;instructor[seat]=false;}
   let selected='CAPT',frame=0,expiry=0,fmcFailureStarted=null,fmcTimeout=0,holdSubscription=null;
+  let holdCompileKey='',holdCompiled=null;
    win.B737UnifiedCduPlanV1=Object.freeze({getMode:seat=>state[seat]?.ehsi?.mode??null,
     setCenter(seat,point){if(!SEATS.includes(seat)||state[seat].ehsi.mode!=='PLAN')return false;
      const located=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
@@ -969,26 +970,44 @@ try{
      const clipId=screen.svg.querySelector('[id="'+rangeId+'"]')?rangeId:plotId;
      g.setAttribute('clip-path','url("'+doc.URL.split('#')[0]+'#'+clipId+'")');
      const flight=scenarioState||{},live=win.B737UnifiedFccFlightV1?.getFmcGuidance?.()?.hold;
-     const positive=(...values)=>values.find(v=>Number.isFinite(v)&&v>=100&&v<=450);
-     const performance={...session.active,...session.stagedRoute,...session.pending};
-     const planned=guidance.holdBestSpeed?.(performance,src.fmc?.fuel?.totalKg);
-     const previewSpeed=210; // ground/route-review estimate only; not an FMC speed command
+     const committedPerformance=session.active||{};
+     const modifiedPerformance={...session.active,...session.stagedRoute,...session.pending};
+     // Resolve ACT legs before they become active when the guidance sequence
+     // is not yet available. Only the hold's own authored speed and qualified
+     // hold profile may size the pattern, never an unrelated crossing IAS.
+     const compileKey=JSON.stringify([session.originResetRevision??0,session.routeRevision??0,
+      sg?.activeRevision??0,session.active?.ORIGIN,session.active?.DEST]);
+     if(!validSequence&&(compileKey!==holdCompileKey||!holdCompiled&&sg?.connected===true)){
+      holdCompileKey=compileKey;holdCompiled=guidance.compile?.(session,sg)??null;
+     }
+     const rows=validSequence?[...(validSequence.flownLegs||[]),...(validSequence.remainingLegs||[])]:holdCompiled?.legs||[];
      const draw=(hold,key,mod)=>{
       if(!hold||!Number.isFinite(hold.inbound)||!Number.isFinite(hold.lat)||!Number.isFinite(hold.lon)||!['L','R'].includes(hold.dir))return;
 
-      const leg=[...(validSequence?.flownLegs||[]),...(validSequence?.remainingLegs||[])].find(p=>p.holdKey===key);
-      const variation=win.B737CduSgBridgeV1?.magneticVariation?.(hold);
-      // Show only the basic race. live.points remains the LNAV entry path,
-      // not a display path. MOD/PLAN retain the authored basic race.
-      const gs=positive(leg?.turnSpeedKt,hold.speed,planned,previewSpeed);
-      const rawAlt=String(performance.CRZ_ALT||''),cruise=/^FL\d{2,3}$/.test(rawAlt)?Number(rawAlt.slice(2))*100:/^\d{3,5}$/.test(rawAlt)?Number(rawAlt):null;
-      const altitude=[leg?.altitude?.ft,hold.altitudeFt,cruise,0].find(Number.isFinite);
+      const sameFix=p=>p.ident===hold.ident&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&
+       Math.abs(p.lat-hold.lat)<.001&&Math.abs(p.lon-hold.lon)<.001;
+      const leg=rows.find(p=>(p.holdKey??p.hold?.key)===key)??(rows.filter(sameFix).length===1?rows.find(sameFix):null);
+      // Prefer the executable fix coordinates to keep all views anchored to
+      // the very same selected fix (the pilot HOLD record is an override).
+      const fix={...hold,...(Number.isFinite(leg?.lat)&&Number.isFinite(leg?.lon)?{lat:leg.lat,lon:leg.lon}:{}),
+       hold:{...hold,key},speed:leg?.speed??leg?.turnSpeedKt??null,altitude:leg?.altitude??null};
+      const variation=win.B737CduSgBridgeV1?.magneticVariation?.(fix);
+      // Show only the basic race. live.points remains the separate LNAV entry.
+      // ACT (including PLAN) and active hold use the same committed geometry.
+
       const race=live?.patternPoints;
       const closed=Array.isArray(race)&&race.length>=4&&race.every(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)&&
        race[0].lat===race.at(-1).lat&&race[0].lon===race.at(-1).lon;
-      const liveRace=!mod&&mode!=='PLAN'&&live?.key===key&&live.active&&closed?race:null;
+      const liveRace=!mod&&live?.key===key&&live.active&&closed?race:null;
       if(!liveRace&&!Number.isFinite(variation)){screen.host.dataset.holdGeometryStatus='MAG_VAR_UNAVAILABLE';return;}
-      const points=liveRace??guidance.holdGeometry({...hold,hold},hold.inbound+variation,gs,altitude,guidance.holdTurnBank?.(gs)??25);
+      const profile=hold.routeProfile===true?validSequence?.retainedLegPlan?.find(r=>
+       r.fixCrossingOnly===true&&r.index===leg?.index&&sameFix(r)):null;
+      const planned=liveRace?null:guidance.holdPattern?.(fix,hold.inbound+variation,{
+       performance:mod?modifiedPerformance:committedPerformance,fuelKg:src.fmc?.fuel?.totalKg,
+       frame:flight,context:session.originResetRevision??0,
+       profileSpeed:profile?.predictedIasKt,profileAltitude:profile?.altitudeFt});
+      const points=liveRace??planned?.points;
+      if(!points?.length){screen.host.dataset.holdGeometryStatus='HOLD_PATTERN_UNAVAILABLE';return;}
       const estimated=!liveRace;
       const xy=points.map(p=>{const o=sources.offsets(anchor,p);return project(o.x,o.y);});
       if(!xy.every(p=>p.every(Number.isFinite)))return;

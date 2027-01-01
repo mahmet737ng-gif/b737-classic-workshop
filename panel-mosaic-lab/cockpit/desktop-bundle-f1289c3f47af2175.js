@@ -634,9 +634,15 @@ function paint(engine){
  c.hit.setAttribute('aria-valuetext',pct+' percent');
  if(c.select)c.select.value=STOPS.includes(pct)?String(pct):'';
 }
+const crewThrottleFollower=()=>win.B737CrewAuthorityV1?.isFollower()===true;
 function apply(engine,value,source){
  if(![1,2].includes(engine)||!Number.isFinite(value))return false;
- const pct=Math.round(clamp(value)*10)/10;positions[engine]=pct;paint(engine);
+ const pct=Math.round(clamp(value)*10)/10;
+ if(crewThrottleFollower()&&source!=='crew-host'){
+  if(source==='user')doc.dispatchEvent(new CustomEvent('b737:throttle-position',{detail:{engine,percent:pct,stage:NAMES[closest(pct)],source:'PEDESTAL'}}));
+  return true;
+ }
+ positions[engine]=pct;paint(engine);
  if(source==='user')doc.dispatchEvent(new CustomEvent('b737:throttle-position',{
   detail:{engine,percent:pct,stage:NAMES[closest(pct)],source:'PEDESTAL'}}));
  return true;
@@ -656,7 +662,7 @@ function addControls(engine,pose){
  reverse.addEventListener('click',e=>{
   e.preventDefault();e.stopPropagation();
   if(positions[engine]>0)return;
-  const c=controls.get(engine);c.reverseSelected=!c.reverseSelected;paint(engine);
+  const c=controls.get(engine),next=!c.reverseSelected;if(!crewThrottleFollower()){c.reverseSelected=next;paint(engine);}doc.dispatchEvent(new CustomEvent('b737:reverse-lever-intent',{detail:{engine,selected:next}}));
  });
  hit.className='throttle-sprite-hit';hit.tabIndex=0;hit.setAttribute('role','slider');
  hit.setAttribute('aria-label','Engine '+engine+' thrust lever');
@@ -735,6 +741,10 @@ win.addEventListener('b737:cockpit-mounted',mount);
 win.addEventListener('load',mount,{once:true});queueMicrotask(mount);
 for(const ms of [500,1800,5000])setTimeout(mount,ms);
 win.B737ThrottlePositions=Object.freeze({get:engine=>positions[engine],set:(engine,pct)=>apply(engine,Number(pct),'user'),
+ readCrewState:()=>ready&&!crewThrottleFollower()?{schema:'B737_HOST_THROTTLE_V1',positions:[positions[1],positions[2]],reverse:[controls.get(1)?.reverseSelected===true,controls.get(2)?.reverseSelected===true]}:null,
+ applyCrewState(s){if(!crewThrottleFollower()||!ready||s?.schema!=='B737_HOST_THROTTLE_V1'||!Array.isArray(s.positions)||s.positions.length!==2||!s.positions.every(v=>Number.isFinite(v)&&v>=0&&v<=100)||!Array.isArray(s.reverse)||s.reverse.length!==2||!s.reverse.every(v=>typeof v==='boolean'))return false;
+  for(const n of [1,2]){apply(n,s.positions[n-1],'crew-host');controls.get(n).reverseSelected=s.reverse[n-1]&&positions[n]===0;paint(n);}return true;},
+ setCrewReverse(n,selected){if(crewThrottleFollower()||!ready||![1,2].includes(n)||typeof selected!=='boolean'||selected&&positions[n]>0)return false;controls.get(n).reverseSelected=selected;paint(n);return true;},
  mounted:()=>ready,positions:STOPS,geometry:()=>({centers:{1:CENTER-WHITE_WIDTH/2,2:CENTER+WHITE_WIDTH/2},sourceWidth:800,gripWidthNative:WHITE_WIDTH-1,fullY:FULL,idleY:IDLE,hasAddedTogaFace:false})});
 })(window);
 
@@ -759,17 +769,16 @@ function wheelTravel(delta,mode=0){
 }
 function fccAvailable(out){
  if(out?.power!==true)return false;
- const channels=out.fccChannels;
+ const channels=out.fccChannels,live=side=>channels?.[side]?.dcCircuitClosed===true&&channels?.[side]?.dcFeedPowered===true;
  const match=/^(?:CMD|CWS)_([AB])$/.exec(out.modes?.autopilot||'');
- if(match&&channels?.[match[1]]?.dcCircuitClosed===false)return false;
- return channels?.A?.dcCircuitClosed!==false||channels?.B?.dcCircuitClosed!==false;
+ return match?live(match[1]):live('A')||live('B');
 }
 function sourceAllowed(source,s){
  if(source==='MANUAL')return true;
- if(!electricSources.includes(source)||s.held||s.actuatorPower!==true||
+ if(!electricSources.includes(source)||s.held||
     (!s.override&&s.column*s.direction<0))return false;
- if(source==='MAIN_ELECTRIC')return s.mainNormal===true&&s.mainPower===true;
- if(s.apNormal!==true||s.fccPower!==true)return false;
+ if(source==='MAIN_ELECTRIC')return s.mainNormal===true&&s.mainActuatorPower===true&&s.mainPower===true;
+ if(s.apNormal!==true||s.apActuatorPower!==true||s.fccPower!==true)return false;
  return source==='AUTOPILOT'?s.apEngaged===true:s.apEngaged===false;
 }
 function driveRate(source,flaps){
@@ -823,6 +832,34 @@ if(!win?.document)return;
 
 const doc=win.document, wheels=[];
 const switches={MAIN_ELECTRIC:'NORMAL',AUTOPILOT:'NORMAL'};
+const cutoutGuards={MAIN_ELECTRIC:false,AUTOPILOT:false},cutoutViews=new Map();
+let apActuatorFault=false,lastTrimPower='';
+const cutoutSnapshot=source=>({position:switches[source],guardOpen:cutoutGuards[source]});
+function validCutout(source,value){
+ return ['MAIN_ELECTRIC','AUTOPILOT'].includes(source)&&value&&
+  ['NORMAL','CUTOUT'].includes(value.position)&&typeof value.guardOpen==='boolean'&&
+  (value.position!=='CUTOUT'||value.guardOpen===true);
+}
+function crewEditable(){return !['observer','pending'].includes(doc.documentElement?.dataset?.crewRole);}
+function applyCutout(source,value,crewReplay=false){
+ if(!validCutout(source,value)||(!crewReplay&&!crewEditable()))return false;
+ const before=cutoutSnapshot(source);switches[source]=value.position;cutoutGuards[source]=value.guardOpen;
+ if(before.position!==value.position){
+  if(drive&&(drive.source===source||source==='AUTOPILOT'&&drive.source==='SPEED_TRIM'))stopDrive();
+  if(source==='AUTOPILOT')send('b737:stab-trim-autopilot-cutout',{confirmed:true,position:value.position,crewReplay});
+ }
+ cutoutViews.get(source)?.();publishTrimPower();
+ if(!crewReplay&&(before.position!==value.position||before.guardOpen!==value.guardOpen))
+  send('b737:stab-trim-cutout-state',{source,...cutoutSnapshot(source)});
+ return true;
+}
+function setApActuatorFailure(value,crewReplay=false){
+ if(typeof value!=='boolean'||(!crewReplay&&!crewEditable()))return false;
+ if(value===apActuatorFault)return true;apActuatorFault=value;
+ if(value&&drive&&drive.source!=='MAIN_ELECTRIC')stopDrive();
+ publishTrimPower();if(!crewReplay)send('b737:stab-trim-failure',{id:'apActuator',active:value});
+ return true;
+}
 let units=5,layer,held=null,drive=null,flightColumn=0,override=false,physicalOverride=null,report;
 let animation=0,paintQueued=false;
 let lastDrive='MANUAL',flightTime=0,liftAt=null,trimReleasedAt=-Infinity,stsRef=null,frameQuality='LOCAL';
@@ -851,9 +888,23 @@ function bindFmc(){
 }
 function busPowered(name,voltage){
  const projected=win.B737UnifiedBusConsumerLiveV1?.getBus?.(name,voltage);
- if(projected&&typeof projected.powered==='boolean')return projected.powered;
- const owner=win.B737ISNCockpitV1,bit=owner?.getElectricalState?.()?.bus?.[name];
- return typeof bit==='boolean'?bit:owner?.getState?.()?.state?.electrical?.bus?.[name]===true;
+ return typeof projected?.powered==='boolean'?projected.powered:null;
+}
+function getTrimPower(){
+ const cb=win.B737UnifiedCB,closed=id=>{const v=cb?.closed?.(id);return typeof v==='boolean'?v:null;};
+ const gate=(a,b)=>a===false||b===false?false:a===true&&b===true?true:null;
+ const mainActuatorPower=gate(closed('P6-2|ALL|B11'),busPowered('transfer2','115VAC'));
+ const mainPower=gate(closed('P6-2|ALL|B13'),busPowered('dc2','28VDC'));
+ // Classic separate A/P motor. MRG p188/266 Electronic Bus 1 115 VAC;
+ // P18-0 A1 is not installed in the current photo CB registry. Explicit
+ // trainer fault only: do not use or invent a physical breaker position.
+ const apActuatorPower=apActuatorFault?false:busPowered('electronic1','115VAC');
+ return {mainActuatorPower,mainPower,apActuatorPower,apActuatorFault};
+}
+function publishTrimPower(){
+ const p=getTrimPower(),next={...p,autopilotNormal:switches.AUTOPILOT==='NORMAL',mainNormal:switches.MAIN_ELECTRIC==='NORMAL'};
+ const sig=JSON.stringify(next);if(lastTrimPower===sig)return;lastTrimPower=sig;
+ send('b737:stab-trim-power-state',{confirmed:true,...next});
 }
 function canDrive(source,direction,out=mcp()){
  if(held)return false;
@@ -866,15 +917,9 @@ function canDrive(source,direction,out=mcp()){
  const columnOverride=physicalOverride??override;
  if(againstColumn&&!columnOverride)return false;
  if(source==='MAIN_ELECTRIC'?switches.MAIN_ELECTRIC!=='NORMAL':switches.AUTOPILOT!=='NORMAL'||!fccAvailable(out))return false;
- // MRG Classic printed p188/PDF p197: actuator = Transfer 2 AC,
- // main-control = DC2. Actual catalog P6-2 B11/B13; effectivity is generic.
- // Do not substitute conflicting P18-1 C2 (installed catalog: HGS DEU ALTN).
- const cb=win.B737UnifiedCB;
  return sourceAllowed(source,{held:!!held,column:flightColumn,direction,override:columnOverride,
   mainNormal:switches.MAIN_ELECTRIC==='NORMAL',apNormal:switches.AUTOPILOT==='NORMAL',
-  actuatorPower:cb?.closed?.('P6-2|ALL|B11')===true&&busPowered('transfer2','115VAC'),
-  mainPower:source==='MAIN_ELECTRIC'&&cb?.closed?.('P6-2|ALL|B13')===true&&busPowered('dc2','28VDC'),
-  fccPower:fccAvailable(out),apEngaged:apEngaged(out)});
+  ...getTrimPower(),fccPower:fccAvailable(out),apEngaged:apEngaged(out)});
 }
 function paint(){
  paintQueued=false;
@@ -929,21 +974,39 @@ function beginDrive(source,direction,target=direction>0?17:0){
  return true;
 }
 function mountCutouts(plate){
- for(const [source,x,label] of [['MAIN_ELECTRIC',570,'MAIN ELECT'],['AUTOPILOT',663,'AUTOPILOT']]){
-  const el=doc.createElement('button');
-  el.type='button';el.className='pedestal-trim-cutout';el.style.left=x/8+'%';
-  el.setAttribute('aria-label','Stabilizer trim '+label+' cutout');
-  el.setAttribute('aria-pressed','false');
-  el.onpointerdown=e=>e.stopPropagation();
-  el.onclick=e=>{
-   e.stopPropagation();
-   const position=switches[source]==='NORMAL'?'CUTOUT':'NORMAL';
-   switches[source]=position;el.dataset.position=position;
-   el.setAttribute('aria-pressed',String(position==='CUTOUT'));
-   if(drive?.source===source)stopDrive();
-   if(source==='AUTOPILOT')send('b737:stab-trim-autopilot-cutout',{confirmed:true,position});
-  };
-  plate.append(el);
+ // 737 Classic T-locker photo study (737-500 OEM throttle): nickel collar,
+ // separate fore/aft toggle and spring-loaded black T-shaped safety cover.
+ // The trim owner and its established switch effects remain the single source.
+ const sprite=new URL('./assets/pedestal-hardware/stab-trim-cutout-photo-v2.webp',doc.baseURI).href;
+ const prewarm=new Image();prewarm.src=sprite;
+ const style=doc.createElement('style');style.textContent=`
+ .stab-tlock .pedestal-trim-cutout,.stab-tlock .pedestal-trim-cutout-guard{position:absolute!important;left:8%!important;width:84%!important;margin:0!important;padding:0!important;transform:none!important;border:0!important;box-shadow:none!important;background:transparent!important;pointer-events:auto!important;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+ .stab-tlock .pedestal-trim-cutout{top:3%!important;height:52%!important}
+ .stab-tlock .pedestal-trim-cutout-guard{top:55%!important;height:45%!important}
+ .stab-tlock .pedestal-trim-cutout::before,.stab-tlock .pedestal-trim-cutout::after{content:none!important;display:none!important}
+ .stab-tlock button:focus-visible{outline:2px solid #e8dfbe;outline-offset:-2px}
+ .pan-mode .stab-tlock button,html[data-crew-role="observer"] .stab-tlock button{pointer-events:none!important}
+ .stab-tlock-legend{position:absolute;left:73.3%;top:87.45%;width:5.2%;height:6.5%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;color:#e5e5e0;font:700 6.9px/1.05 Arial,sans-serif;letter-spacing:-.17px;text-align:center;pointer-events:none;text-shadow:0 .4px .7px #252729}
+ .stab-tlock-legend i{display:block;width:0;height:0;border-left:3px solid transparent;border-right:3px solid transparent;border-bottom:5px solid #e5e5e0;filter:drop-shadow(0 .4px .4px #222)}
+ .stab-tlock-legend i:last-of-type{transform:rotate(180deg)}
+ `;doc.head.append(style);
+ const legend=doc.createElement('div');legend.className='stab-tlock-legend';legend.setAttribute('aria-hidden','true');legend.innerHTML='<span>NORMAL</span><i></i><i></i><span>CUT<br>OUT</span>';plate.append(legend);
+ for(const [source,x,label] of [['MAIN_ELECTRIC',567,'MAIN ELECT'],['AUTOPILOT',647,'AUTO PILOT']]){
+  const frame=doc.createElement('div');frame.className='stab-tlock';frame.dataset.trimSource=source;
+  Object.assign(frame.style,{position:'absolute',left:(x-34)/8+'%',top:'88.1%',width:'8.5%',height:'5.8%',pointerEvents:'none',backgroundImage:'url("'+sprite+'")',backgroundSize:'300% 100%',backgroundRepeat:'no-repeat',backgroundPosition:'0% 50%'});
+  const el=doc.createElement('button'),guard=doc.createElement('button');
+  el.type='button';el.className='pedestal-trim-cutout';el.setAttribute('aria-label','Stabilizer trim '+label+' cutout');
+  guard.type='button';guard.className='pedestal-trim-cutout-guard';guard.setAttribute('aria-label','Stabilizer trim '+label+' T-lock guard');
+  function draw(){
+   const cut=switches[source]==='CUTOUT',open=cutoutGuards[source];frame.style.backgroundPosition=(cut?'100%':open?'50%':'0%')+' 50%';
+   frame.dataset.guard=open?'open':'closed';frame.dataset.position=switches[source];
+   el.dataset.position=switches[source];el.setAttribute('aria-pressed',String(cut));el.setAttribute('aria-disabled',String(!open));
+   guard.setAttribute('aria-expanded',String(open));guard.title=open?'T-lock guard open':'Pull down T-lock guard';
+  }
+  for(const button of [el,guard])button.onpointerdown=e=>e.stopPropagation();
+  guard.onclick=e=>{e.stopPropagation();if(switches[source]==='CUTOUT'||!crewEditable())return;applyCutout(source,{position:'NORMAL',guardOpen:!cutoutGuards[source]});};
+  el.onclick=e=>{e.stopPropagation();if(!cutoutGuards[source]||!crewEditable())return;const position=switches[source]==='NORMAL'?'CUTOUT':'NORMAL';applyCutout(source,{position,guardOpen:position==='CUTOUT'});};
+  frame.append(el,guard);plate.append(frame);cutoutViews.set(source,draw);draw();
  }
 }
 function mountControls(){
@@ -997,7 +1060,7 @@ function mount(){
    if(delta===undefined)return;e.preventDefault();e.stopPropagation();stopDrive();set(units+delta);
   };
  }
- mountCutouts(layer);plate.append(layer);mountControls();paint();
+ mountCutouts(layer);plate.append(layer);mountControls();paint();publishTrimPower();
 }
 win.addEventListener('blur',()=>{held=null;stopDrive();});
 win.addEventListener('b737:trailing-flaps',()=>{if(report)paint();});
@@ -1060,12 +1123,15 @@ function restoreFlightFrame(snapshot){
 }
 for(const name of ['b737:flight-scenario-loaded','b737:flight-scenario-stopped'])
  win.addEventListener(name,resetFlightTrim);
- for(const name of ['b737:cb-state-change','b737:electrical-distribution-changed','b737:bus-failure-injection-changed'])
- win.addEventListener(name,()=>{if(drive&&!canDrive(drive.source,drive.direction))stopDrive();});
+ for(const name of ['b737:cb-state-change','b737:electrical-distribution-changed','b737:bus-failure-injection-changed','b737:bus-consumer-snapshot','b737:electrical-owner-ready','b737:mcp-afds-state'])
+ win.addEventListener(name,()=>{if(drive&&!canDrive(drive.source,drive.direction))stopDrive();publishTrimPower();});
 win.B737StabilizerTrim=Object.freeze({get:()=>units,set:(target,source)=>set(target,source),advance,restoreFlightFrame,
  getDiagnostics:()=>({units,lastDrive,frameQuality,liftAt,trimReleasedAt,
   mainAvailable:canDrive('MAIN_ELECTRIC',0),autopilotAvailable:canDrive('AUTOPILOT',0),speedTrimAvailable:canDrive('SPEED_TRIM',0)}),
- limits:source=>limits(source,flapPosition(),variant()),getCutouts:()=>({...switches})});
+ limits:source=>limits(source,flapPosition(),variant()),getCutouts:()=>({...switches}),
+ getCutoutState:source=>['MAIN_ELECTRIC','AUTOPILOT'].includes(source)?cutoutSnapshot(source):null,
+ applyCrewCutout:(source,value)=>applyCutout(source,value,true),getTrimPower,
+ getApActuatorFailure:()=>apActuatorFault,setApActuatorFailure});
 win.addEventListener('b737:cockpit-mounted',mount);queueMicrotask(mount);
 })(typeof window==='object'?window:null);
 
@@ -1095,7 +1161,7 @@ const HIT_TARGETS=Object.freeze([
  * Original photographic groove x=188..201 is masked at runtime, never edited on disk. */
 const GROOVE_PATH='M 171 257 L 171 632';
 const GUIDE=Object.freeze([{x:171,y:257},{x:171,y:632}].map(p=>Object.freeze(p)));
-const ASSET='./assets/speedbrake-lever-hires-v2.svg?v=SBK-0005';
+const ASSET='./assets/speedbrake-lever-hires-v2.svg?v=SBK-0006-CLASSIC-PHOTO';
 const G={sourceX:171,sourceWidth:124,trackTop:STOP_Y.DOWN,trackBottom:STOP_Y.UP,
  sourceWindowX:0,sourceWindowY:0,sourceWindowWidth:800,sourceWindowHeight:978.1990521327015,
  baseAnchorX:102/120,baseAnchorY:181/207};

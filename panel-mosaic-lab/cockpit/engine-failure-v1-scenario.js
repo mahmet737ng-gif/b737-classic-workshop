@@ -56,8 +56,11 @@
    },
    clear:()=>win.B737ISNCockpitV1?.clearFlightEngineFailures?.()
   });
+  const ownsScenario=()=>!new URLSearchParams(win.location.search).has('crewRoom')||
+    (win.B737CrewAuthorityV1?.isHost?.()===true&&win.B737CrewAuthorityV1?.context?.()?.online===true);
+  const requireOwner=()=>{if(!ownsScenario())throw Error('Only the connected host can arm this shared training scenario');};
   function arm(type,state){
-   if(new URLSearchParams(win.location.search).has('crewRoom'))throw Error('V1 shared-cockpit synchronization is not yet validated');
+   requireOwner();
    const p=win.B737PoweredGeneralPresetsV1?.getStatus?.();
    const owner=win.B737ISNCockpitV1,phase=owner?.getStartState?.()?.phase;
    const needed=['FLAPS','MCP','AUTOBRAKE_RTO','pitot-a','pitot-b','galley'];
@@ -68,7 +71,7 @@
    return controller.arm({type,state,ready:true});
   }
   function armFinal(type,state){
-   if(new URLSearchParams(win.location.search).has('crewRoom'))throw Error('Engine-out final shared-cockpit synchronization is not yet validated');
+   requireOwner();
    const owner=win.B737ISNCockpitV1,phase=owner?.getStartState?.()?.phase;
    const final=win.B737Final10ApproachPresetV1?.getStatus?.();
    const paused=win.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.paused===true;
@@ -76,13 +79,14 @@
    return controller.arm({type,state,ready:true,scenario:'FINAL_10'});
   }
   function armGround(type,state){
+   requireOwner();
    if(!['PERSISTING','CONTROLLABLE'].includes(type))throw Error('Invalid ground fire type');
    const owner=win.B737ISNCockpitV1,phase=owner?.getStartState?.()?.phase;
    if(!owner?.injectFlightEngineFailure||phase?.engine1!=='RUNNING'||phase?.engine2!=='RUNNING')throw Error('Both engines must be running');
    return controller.arm({type:'FIRE',state,ready:true,scenario:'GROUND_FIRE',persisting:type==='PERSISTING'});
   }
   function armCruise(type,state){
-   if(new URLSearchParams(win.location.search).has('crewRoom'))throw Error('Cruise failure requires a local cockpit');
+   requireOwner();
    const p=win.B737PoweredGeneralPresetsV1?.getStatus?.(),owner=win.B737ISNCockpitV1;
    const phase=owner?.getStartState?.()?.phase,flight=win.B737UnifiedFlightScenarioV1?.getDiagnostics?.();
    if(!owner?.injectFlightEngineFailure||p?.state!=='MANUAL'||!p?.settled||!p.coreReady||
@@ -90,7 +94,7 @@
     throw Error('Powered cruise cockpit readiness not confirmed');
    return controller.arm({type,state,ready:true,scenario:'CRUISE'});
   }
-  return Object.freeze({...controller,arm,armFinal,armGround,armCruise});
+  return Object.freeze({...controller,observe:(before,after)=>ownsScenario()?controller.observe(before,after):controller.getStatus(),arm,armFinal,armGround,armCruise});
  }
  return Object.freeze({TYPES,THRESHOLD,create,install});
 });

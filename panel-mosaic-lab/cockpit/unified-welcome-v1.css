@@ -12,7 +12,7 @@
   padding: clamp(16px, 4vw, 48px);
   box-sizing: border-box;
   color: #f3f7f9;
-  background: linear-gradient(110deg, #071016ed 15%, #07101691 100%), #071016 url("./performance/9d82db8f672d766f98d7-q96-768.webp") center 48% / cover;
+  background: linear-gradient(110deg, #071016ed 15%, #07101691 100%), #071016 var(--unified-welcome-background,none) center 48% / cover;
   font: 15px / 1.45 system-ui, sans-serif;
 }
 
@@ -47,7 +47,7 @@
   width: min(100%, 58svh, 485px);
   aspect-ratio: 1;
   margin-inline: auto;
-  background: url("./brand/unified-intro-frame.webp") center / contain no-repeat;
+  background: var(--unified-intro-frame,none) center / contain no-repeat;
   filter: drop-shadow(0 22px 38px #0009);
 }
 #unifiedWelcome .welcome-intro-airspace,
@@ -69,12 +69,12 @@
   animation: unified-intro-depth 1.45s cubic-bezier(.32,.12,.3,1) both;
 }
 #unifiedWelcome .welcome-intro-jet {
-  background-image: url("./brand/unified-intro-aircraft.webp?v=WELCOME-0005");
+  background-image: var(--unified-intro-aircraft,none);
   transform-origin: 25% 44%;
   animation: unified-intro-arrive 2.64s cubic-bezier(.24,.63,.37,1) both;
 }
 #unifiedWelcome .welcome-intro-orbit {
-  background-image: url("./brand/unified-intro-orbit.webp");
+  background-image: var(--unified-intro-orbit,none);
   animation: unified-intro-orbit .86s cubic-bezier(.3,0,.24,1) 1.48s both;
 }
 #unifiedWelcome .welcome-intro-flight {
@@ -82,7 +82,7 @@
   height: 100%;
 }
 #unifiedWelcome .welcome-intro-wordmark {
-  background-image: url("./brand/unified-intro-wordmark.webp");
+  background-image: var(--unified-intro-wordmark,none);
 }
 @keyframes unified-intro-arrive {
   /* Keep the first frame clear: the existing yellow aircraft enters from the right. */
@@ -193,7 +193,7 @@
 @media (max-width: 680px) { #unifiedWelcome .welcome-setup { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
   #unifiedWelcome[data-stage="welcome"] .welcome-intro {
-    background-image: url("./brand/unified-intro-still.webp?v=WELCOME-0005");
+    background-image: var(--unified-intro-still,none);
   }
   #unifiedWelcome .welcome-intro-airspace,
   #unifiedWelcome .welcome-intro-orbit,
@@ -201,4 +201,81 @@
   #unifiedWelcome .welcome-intro-flight { display: none; }
   #unifiedWelcome[data-stage="welcome"] .welcome-brand,
   #unifiedWelcome .welcome-spinner { animation: none; }
+}
+
+/* Photo-sampled fan discs: move only the blades and spinner, not the nacelles.
+   All coordinates are relative to the original 620x620 aircraft layer. */
+#unifiedWelcome .welcome-intro-jet::before,
+#unifiedWelcome .welcome-intro-jet::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background-image: var(--unified-intro-aircraft,none);
+  background-repeat: no-repeat;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 76%, #000 82%, transparent 96%);
+  mask-image: radial-gradient(circle closest-side, #000 76%, #000 82%, transparent 96%);
+}
+#unifiedWelcome .welcome-intro-jet::before {
+  left: 15.88710%;
+  top: 58.46774%;
+  width: 9.03226%;
+  height: 9.03226%;
+  background-size: 1107.14286%;
+  background-position: 17.46454% 64.27305%;
+  animation: unified-intro-fan 0.095s linear infinite;
+}
+#unifiedWelcome .welcome-intro-jet::after {
+  left: 75.24194%;
+  top: 57.01613%;
+  width: 10.64516%;
+  height: 10.64516%;
+  background-size: 939.39394%;
+  background-position: 84.20578% 63.80866%;
+  animation: unified-intro-fan 0.087s linear infinite;
+}
+@keyframes unified-intro-fan { to { transform: rotate(1turn); } }
+
+/* Small red anti-collision beacons, attached to the moving airframe. */
+#unifiedWelcome .welcome-intro-beacons {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+#unifiedWelcome .welcome-intro-beacons::before,
+#unifiedWelcome .welcome-intro-beacons::after {
+  content: "";
+  position: absolute;
+  width: 4.5%;
+  height: 4.5%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #fff4ea 0 5%, #ff392f 10%, #f50012df 19%, #ff001e60 39%, #ff001e00 70%);
+  animation: unified-intro-beacon 1.22s linear infinite;
+}
+#unifiedWelcome .welcome-intro-beacons::before { left: 42.41935%; top: 34.67742%; }
+#unifiedWelcome .welcome-intro-beacons::after { left: 54.91935%; top: 64.19355%; }
+@keyframes unified-intro-beacon {
+  0%, 100% { opacity: .07; }
+  4% { opacity: 1; }
+  11% { opacity: .85; }
+  20%, 99% { opacity: .07; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #unifiedWelcome .welcome-intro-jet::before,
+  #unifiedWelcome .welcome-intro-jet::after,
+  #unifiedWelcome .welcome-intro-beacons { display: none; animation: none; }
+}
+
+
+/* Never paint a partially received image layer. This affects the intro only;
+  real readiness and the setup/start controls are independent of art loading. */
+html:not([data-unified-intro-assets="ready"]) #unifiedWelcome[data-stage="welcome"] .welcome-intro {
+  visibility: hidden;
+}
+html:not([data-unified-intro-assets="ready"]) #unifiedWelcome[data-stage="welcome"] .welcome-intro *,
+html:not([data-unified-intro-assets="ready"]) #unifiedWelcome[data-stage="welcome"] .welcome-intro *::before,
+html:not([data-unified-intro-assets="ready"]) #unifiedWelcome[data-stage="welcome"] .welcome-intro *::after {
+  animation-play-state: paused !important;
 }

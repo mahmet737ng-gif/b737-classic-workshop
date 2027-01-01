@@ -272,8 +272,17 @@ try{
         setVisible(all,visible);
         if(!visible||!Number.isFinite(value)||value===lastValue)return;
         lastValue=value;
+        const nearest=twentyFt?altitudeText(value):value;
+        const wheelValue=twentyFt&&Math.abs(value-nearest)<1e-6?nearest:value;
         const frames=twentyFt?
-         roller.framesTwenty(Math.max(0,value),digits):roller.frames(Math.max(0,value),digits);
+         roller.framesTwenty(Math.max(0,wheelValue),digits):roller.frames(Math.max(0,wheelValue),digits);
+        // IAS: higher digits remain at their current integer until the
+        // exact carry. Hold the 9 in the units wheel until that same
+        // boundary, so a mixed number (099 -> 199/090) can never appear.
+        if(kind==='airspeed'){
+          const whole=Math.floor(Math.max(0,wheelValue));
+          frames.forEach((f,i)=>{if(i<digits-1||whole%10===9)f.fraction=0;});
+        }
         frames.forEach((f,i)=>{
           const t=tracks[i];
           // Increasing altitude/IAS moves the printed digit strip DOWN.
@@ -392,9 +401,12 @@ try{
         }
         motion = s => {
           const altitude=indicatedAltitude(s.altitude,s.qnh);
-          const small=altitude>=0&&altitude<10000;
           const digits=Math.abs(altitude);
-          const useFive=digits>=10000;
+          // The counter's 20-ft wheel already rolls into 10000 during
+          // the last graduation. Select its five-digit window using the
+          // nearest indicated graduation, not the raw fractional altitude.
+          const useFive=altitudeText(digits)>=10000;
+          const small=altitude>=0&&!useFive;
           alt4.set(Math.min(digits,9999.999),!s.altFlag&&!useFive);
           alt5.set(Math.min(digits,99999.999),!s.altFlag&&useFive);
           setVisible(caution,s.altFlag);
@@ -560,9 +572,11 @@ try{
         if(options.onChange) knob('baro-knob','Standby BARO',baroTurn('standbyQnh'));
         update=s=>{
           const altitude=indicatedAltitude(s.standbyAltitude,s.standbyQnh);
-          alt4.set(Math.abs(altitude),Math.abs(altitude)<10000);
-          alt5.set(Math.abs(altitude),Math.abs(altitude)>=10000);
-          setVisible(sprite['alt-stripes'],altitude>=0&&altitude<10000);
+          const digits=Math.abs(altitude);
+          const useFive=altitudeText(digits)>=10000;
+          alt4.set(digits,!useFive);
+          alt5.set(digits,useFive);
+          setVisible(sprite['alt-stripes'],altitude>=0&&!useFive);
           baro(qnh,s.standbyQnh);
           rotate('needle',altitude*0.36);
           rotate('baro-knob',(s.standbyQnh-1013)*6,162,915);
@@ -745,7 +759,10 @@ try{
   }
   function change(station,key,value,initial){
     if(key==='cursorManual'&&value) settings[station].cursor=initial;
+    const previous=settings[station][key];
     settings[station][key]=value;
+    if(previous!==value&&['qnh','standbyQnh','altitudeBug'].includes(key))
+      window.dispatchEvent(new CustomEvent('b737:crew-altimeter-setting',{detail:{station,key,value}}));
     repaint();
   }
   /* BEGIN MECHANICAL SPEED BUG OWNER */
@@ -985,6 +1002,18 @@ try{
     document.addEventListener('DOMContentLoaded',scheduleMount,{once:true});
   else scheduleMount();
   window.B737UnifiedPhotoGaugeBridgeV1=Object.freeze({
+    getCrewAltimeter:(station,key)=>{
+      if(!['captain','firstOfficer','standby'].includes(station))return null;
+      if(station==='standby'&&key==='standbyQnh')return settings.standby.standbyQnh??photos.defaults.standbyQnh;
+      if(station!=='standby'&&key==='qnh')return settings[station].qnh??photos.defaults.qnh;
+      if(station!=='standby'&&key==='altitudeBug')return settings[station].altitudeBug??500;
+      return null;
+    },
+    setCrewAltimeter:(station,key,value)=>{
+      const standby=station==='standby',pilot=['captain','firstOfficer'].includes(station);
+      if(!Number.isFinite(value)||!((standby&&key==='standbyQnh'||pilot&&key==='qnh')&&value>=870&&value<=1085||pilot&&key==='altitudeBug'&&value>=0&&value<=45000))return false;
+      change(station,key,value);return settings[station][key]===value;
+    },
     getPlacements:()=>Object.fromEntries([...gauges].map(([key,g])=>[key,{
       piece:g.canvas.dataset.gaugePiece,
       mode:g.canvas.dataset.gaugeMode,

@@ -1364,7 +1364,7 @@ try{
   }catch{return true;}
  }
  function bus(){
-  try{const p=window.B737ISNCockpitV1;return p?.getLiveElectrical?.()?.bus??p?.getState()?.state?.electrical?.bus??null;}catch{return null;}
+  try{return window.B737ISNCockpitV1?.getState()?.state?.electrical?.bus||null;}catch{return null;}
  }
  function bool(v){return typeof v==='boolean'?v:null;}
  function temperatureControlPower(side,selector,b,bench){

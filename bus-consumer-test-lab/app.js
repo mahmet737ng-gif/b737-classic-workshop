@@ -210,7 +210,7 @@ function run(action){
 const Protocol=root.B737UnifiedBusFailureInjectionV1;
 function injectCockpit(){
  if(!Protocol||!session)throw Error('Bus failure injection protocol unavailable');
- const off=Object.keys(session.busStates).filter(key=>session.busStates[key]===false);
+ const off=Object.keys(session.busStates).filter(key=>session.busStates[key]===false&&(key!=='external@115VAC'||session.disabled.includes(key)));
  if(!off.length){
   $('injectionStatus').textContent='No buses are isolated. Set at least one bus OFF before injecting. Use Clear to remove previous failures.';
   return null;
@@ -241,14 +241,14 @@ function clearCockpit(){
 }
 function bind(){
  $('allOn').addEventListener('click',()=>run(()=>{
-  session.all(true);refresh();
+  session.all(true);session.setCascade(true);$('cascadeSwitch').checked=true;$('baselineSelect').value='NOMINAL_V7';refresh();
  }));
  $('allOff').addEventListener('click',()=>run(()=>{session.all(false);refresh();}));
  $('resetLab').addEventListener('click',()=>run(()=>{
-  session.restore();$('baselineSelect').value='ALL_ON';refresh();
+  session.restore();session.setCascade(true);$('cascadeSwitch').checked=true;$('baselineSelect').value='NOMINAL_V7';refresh();
  }));
  $('baselineSelect').addEventListener('change',()=>run(()=>{
-  session.selectBaseline($('baselineSelect').value);refresh();
+  session.selectBaseline($('baselineSelect').value);session.setCascade($('baselineSelect').value==='NOMINAL_V7');$('cascadeSwitch').checked=session.cascade;refresh();
  }));
  $('cascadeSwitch').addEventListener('change',()=>run(()=>{
   session.setCascade($('cascadeSwitch').checked);refresh();
@@ -273,9 +273,11 @@ async function start(){
  if(!root.B737ClassicMultifeedV1?.validateIndex)throw Error('Multi-feed authority unavailable');
  root.B737ClassicMultifeedV1.validateIndex(data);
  session=Lab.makeSession({Core,Electrical:E,index:data});
+ session.enableEquipmentModel();$('cascadeSwitch').checked=true;$('baselineSelect').value='NOMINAL_V7';
  if(session.snapshot().coverage.NOT_INSTALLED!==0)
   throw Error('All configurations must remain included in Test Lab');
  const snapshot=session.snapshot();
+ $('rowsView').textContent=Object.keys(snapshot.consumers).length+' consumers';$('devicesView').textContent=Object.keys(snapshot.devices).length+' devices';
  const category=$('systemFilter');
  for(const system of Object.keys(snapshot.systems).sort()){
   const option=make('option',category,system);option.value=system;
@@ -285,7 +287,7 @@ async function start(){
  refresh();
  root.B737BusConsumerTestLabUIV1=Object.freeze({
   getSnapshot:()=>session.snapshot(),getBusState:key=>session.busStates[key],
-  listBusNames:()=>session.buses.slice(),getSession:()=>session,
+  listBusNames:()=>session.buses.slice(),getSession:()=>session,toggleEquipment:id=>{session.toggleEquipment(id);$('cascadeSwitch').checked=true;refresh();return session.getNetwork();},setNetworkControl:(id,value)=>{session.setNetworkControl(id,value);$('cascadeSwitch').checked=true;refresh();return session.getNetwork();},
   version:Lab.VERSION,nonMutating:true,injectCockpit,clearCockpit,
   toggleBus:key=>{session.toggle(key);refresh();return session.busStates[key];},
   refreshLab:()=>{session.refresh();refresh();return session.busStates;},

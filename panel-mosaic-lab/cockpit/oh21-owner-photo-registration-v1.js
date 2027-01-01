@@ -8,7 +8,13 @@
 const host=document.getElementById('atlasAbsolute');if(!host)return;
 const MANIFEST=new URL('../cockpit/panel-photo-registry.v1.json',document.baseURI).href;
 const PROFILE='b737classic.aircraft-profile.v1';
-const originals=new WeakMap();let register=null,active=null,layer=null,detail=null,desired=null,loading=false,requestedFamily=null,failed=false;
+const originals=new WeakMap();let register=null,active=null,layer=null,detail=null,loading=false,requestedFamily=null,failed=false;
+let activeURL=null,retryFamily=null,retryAt=0,attempts=0,lastFailure=null;
+const RETRIES=[1200,2400,4800,10000],TIMEOUT=12000;
+const approvedFiles=Object.freeze({
+ OH21_400:'oh21-737-400-owner-20261030.q100.webp',
+ OH21_300500:'oh21-737-300500-owner-20261030.q100.webp'
+});
 const target=(p)=>new URL('../cockpit/assets/'+p.file,document.baseURI).href;
 const num=s=>Number.parseFloat(s);
 const photoGroup=family=>family==='B737-400'?'OH21_400':'OH21_300500';
@@ -20,7 +26,9 @@ function family(){
 function save(node){if(!originals.has(node))originals.set(node,{style:node.getAttribute('style'),viewBox:node.getAttribute('viewBox'),transform:node.getAttribute('transform')});}
 function restore(node){const was=originals.get(node);if(!was)return;if(was.style===null)node.removeAttribute('style');else node.setAttribute('style',was.style);if(was.viewBox!==null)node.setAttribute('viewBox',was.viewBox);if(was.transform!==null)node.setAttribute('transform',was.transform);originals.delete(node);}
 const affected=new Set();function setstyle(node,properties){if(!node)return;save(node);affected.add(node);Object.assign(node.style,properties);}
-function revert(){for(const node of affected)restore(node);affected.clear();layer?.remove();layer=null;active=null;detail=null;document.documentElement.removeAttribute('data-owner-oh21-photo');}
+function revert(){for(const node of affected)restore(node);affected.clear();layer?.remove();
+ if(activeURL){URL.revokeObjectURL(activeURL);activeURL=null;}
+ layer=null;active=null;detail=null;document.documentElement.removeAttribute('data-owner-oh21-photo');}
 function fit(){const piece=host.querySelector('.atlas-piece[data-key="OH21"]');if(!piece||!detail)return null;
  const p={x:num(piece.style.left),y:num(piece.style.top),w:num(piece.style.width),h:num(piece.style.height)};
  if(!Object.values(p).every(Number.isFinite)||p.w<=0||p.h<=0)return null;
@@ -72,58 +80,121 @@ function place(){if(!active||!detail||!layer)return false;const f=fit();if(!f)re
  window.dispatchEvent(new CustomEvent('b737:owner-oh21-photo-registration',{detail:{version:'PHOTO-REG-20261030',asset:detail.file,family:active,fit:f}}));
  return true;
 }
-function show(asset,img){
- revert();active=desired;detail=asset;failed=false;
+function show(asset,img,next,url){
+ revert();active=next;detail=asset;activeURL=url;failed=false;
  layer=document.createElement('div');layer.className='owner-oh21-photo-layer-v1';
  layer.dataset.asset=asset.file;layer.dataset.photoState='approved';
  Object.assign(layer.style,{position:'absolute',zIndex:'62',pointerEvents:'none',overflow:'hidden',background:'#bec0b6'});
  Object.assign(img.style,{display:'block',width:'100%',height:'100%',maxWidth:'none',maxHeight:'none',objectFit:'fill',pointerEvents:'none'});img.draggable=false;
- layer.append(img);singleRecircAppearance();host.append(layer);place();}
-async function sync(){
- if(!register)return;
- const next=photoGroup(family()),asset=register.panels[next];
- if(!asset||!['OH21_400','OH21_300500'].includes(next))
-  throw Error('Only two current OH21 air-system variants are supported');
- if(next===active){place();return;}
- // Reuse a loaded image only when the selected asset really is identical.
- if(layer&&detail?.file===asset.file){
-  active=next;detail=asset;failed=false;singleRecircAppearance();place();return;
- }
- if(loading)return;
- desired=next;loading=true;const img=new Image();img.decoding='async';
+ layer.append(img);singleRecircAppearance();host.append(layer);place();
+}
+function resetRetry(next){retryFamily=next;attempts=0;retryAt=0;failed=false;lastFailure=null;}
+function imageValid(){
+ const img=layer?.querySelector('img');
+ return !!(detail&&img?.complete&&img.naturalWidth===detail.width&&img.naturalHeight===detail.height);
+}
+function reportFailure(next,reason){
+ failed=true;lastFailure=reason;
+ // One initial attempt plus the four scheduled retries. No unbounded requests.
+ retryAt=attempts<=RETRIES.length?Date.now()+RETRIES[attempts-1]:Infinity;
+ console.warn('Approved OH21 photo unavailable; recovery scheduled',reason);
+ if(parent!==window)parent.postMessage({type:'b737:cockpit-overhead',
+  kind:'oh21-photo-error',family:next,reason,retrying:Number.isFinite(retryAt)},location.origin);
+}
+async function request(url,read,cache){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),TIMEOUT);
  try{
-  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;
-   img.src=target(asset)+'?v=OH21-DEDICATED-20261106';});
-  if(img.naturalWidth!==asset.width||img.naturalHeight!==asset.height)
-   throw Error('Approved OH21 photo dimensions differ from manifest');
+  const response=await fetch(url,{cache,signal:controller.signal});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  return await read(response);
+ }finally{clearTimeout(timer);}
+}
+function approvedAsset(next,asset){
+ return !!asset&&asset.file===approvedFiles[next]&&
+  Number.isInteger(asset.width)&&asset.width>0&&Number.isInteger(asset.height)&&asset.height>0&&
+  /^[0-9a-f]{64}$/.test(asset.sha256||'');
+}
+async function decodePhoto(asset,url){
+ const img=new Image();img.decoding='async';
+ await new Promise((resolve,reject)=>{
+  const finish=error=>{clearTimeout(timer);img.onload=null;img.onerror=null;error?reject(error):resolve();};
+  const timer=setTimeout(()=>finish(Error('PHOTO_LOAD_TIMEOUT')),TIMEOUT);
+  img.onload=()=>finish();img.onerror=()=>finish(Error('PHOTO_LOAD_FAILED'));img.src=url;
+ });
+ // Wait for a real decode. A late successful load alone does not establish readiness.
+ if(typeof img.decode==='function'){
+  let timer;
+  try{await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('PHOTO_DECODE_TIMEOUT')),TIMEOUT);})]);}
+  finally{clearTimeout(timer);}
+ }
+ if(!img.complete||img.naturalWidth!==asset.width||img.naturalHeight!==asset.height)throw Error('PHOTO_DIMENSIONS_MISMATCH');
+ return img;
+}
+async function sync(){
+ const next=photoGroup(family());
+ if(retryFamily!==next)resetRetry(next);
+ // Never display the previously selected family's photograph while another is loading.
+ if(active&&active!==next)revert();
+ if(active===next&&imageValid()){place();return;}
+ if(active===next)revert();
+ if(loading||Date.now()<retryAt)return;
+ loading=true;attempts++;let blobURL=null,reason='REGISTRY_UNAVAILABLE';
+ try{
+  if(!register){
+   const manifest=await request(MANIFEST,r=>r.json(),'no-store');
+   if(manifest.schema!=='b737.owner.photo.panel-registration/1'||
+      !Object.keys(approvedFiles).every(key=>approvedAsset(key,manifest.panels?.[key])))throw Error('REGISTRY_INVALID');
+   register=manifest;
+  }
   if(photoGroup(family())!==next)return;
-  show(asset,img);
+  const asset=register.panels[next];
+  if(!approvedAsset(next,asset))throw Error('REGISTRY_INVALID');
+  reason='APPROVED_PHOTO_UNAVAILABLE';
+  // Retry the same approved URI and bypass a transient cached error response.
+  // Never invent an asset path or use a retired/other-family photo.
+  const bytes=await request(target(asset)+'?v=OH21-DEDICATED-20261106',r=>r.arrayBuffer(),attempts>1?'reload':'default');
+  reason='APPROVED_PHOTO_INTEGRITY_MISMATCH';
+  if(!globalThis.crypto?.subtle)throw Error('SHA256_UNAVAILABLE');
+  const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+  const hex=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  if(hex!==asset.sha256)throw Error('PHOTO_HASH_MISMATCH');
+  reason='APPROVED_PHOTO_DECODE_FAILED';
+  blobURL=URL.createObjectURL(new Blob([bytes],{type:'image/webp'}));
+  const img=await decodePhoto(asset,blobURL);
+  if(photoGroup(family())!==next)return;
+  show(asset,img,next,blobURL);blobURL=null;resetRetry(next);
  }catch(error){
-  failed=true;revert();
-  // Fail closed instead of displaying the other aircraft family's photo.
-  console.warn('Approved OH21 air-system photo unavailable; showing neutral blank',error);
-  if(parent!==window)parent.postMessage({type:'b737:cockpit-overhead',
-   kind:'oh21-photo-error',family:next,reason:'APPROVED_PHOTO_UNAVAILABLE'},location.origin);
+  if(photoGroup(family())===next){
+   if(active===next)revert();
+   reportFailure(next,reason);
+  }
  }finally{
+  if(blobURL)URL.revokeObjectURL(blobURL);
   loading=false;
-  if(register&&photoGroup(family())!==active&&!failed)queueMicrotask(sync);
+  if(photoGroup(family())!==next)queueMicrotask(sync);
  }
 }
-async function boot(){try{const r=await fetch(MANIFEST,{cache:'no-store'});if(!r.ok)throw Error('Registration manifest missing');register=await r.json();if(register.schema!=='b737.owner.photo.panel-registration/1')throw Error('Registration schema mismatch');
-  await sync();
-  const observer=new MutationObserver(()=>{if(active)requestAnimationFrame(place);else if(!loading&&!failed)sync()});observer.observe(host,{childList:true,subtree:false});
-  window.addEventListener('storage',e=>{if(e.key===PROFILE){requestedFamily=null;sync()}});
-  window.addEventListener('message',e=>{
-   if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='b737:cockpit-command'
-    ||e.data.action!=='aircon-background')return;
-   if(['B737-400','B737-300-500'].includes(e.data.family)){
-    requestedFamily=e.data.family;sync();
-   }
-  });
-  // Hardware is mounted by multiple independent async modules; retry placement,
-  // not loading, so every existing owner control is eventually registered.
-  setInterval(()=>{if(photoGroup(family())!==active){if(!failed)sync()}else place()},950);
- }catch(error){failed=true;console.warn('OH21 registry unavailable; neutral blank retained rather than rejected photo',error)}}
-window.B737OH21OwnerPhotoV1=Object.freeze({status:()=>({active,asset:detail?.file||null,loaded:!!layer?.isConnected,failed,version:'OH21-DEDICATED-20261106',panel:detail?.layout||null}),refresh:()=>{failed=false;return sync()},restore:revert});
+function boot(){
+ const observer=new MutationObserver(()=>{if(active)requestAnimationFrame(place);else if(!loading)sync()});
+ observer.observe(host,{childList:true,subtree:false});
+ window.addEventListener('storage',e=>{if(e.key===PROFILE){requestedFamily=null;sync()}});
+ window.addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='b737:cockpit-command'
+   ||e.data.action!=='aircon-background')return;
+  if(['B737-400','B737-300-500'].includes(e.data.family)){
+   requestedFamily=e.data.family;sync();
+  }
+ });
+ // Continue bounded recovery after either manifest or image failure. Placement
+ // retries independently because native hardware mounts asynchronously.
+ setInterval(sync,950);
+ sync();
+}
+window.B737OH21OwnerPhotoV1=Object.freeze({
+ status:()=>({active,asset:detail?.file||null,loaded:!!layer?.isConnected&&imageValid(),
+  failed,loading,attempts,lastFailure,retryInMs:Number.isFinite(retryAt)?Math.max(0,retryAt-Date.now()):null,
+  version:'OH21-RECOVERY-20261230',panel:detail?.layout||null}),
+ refresh:()=>{resetRetry(photoGroup(family()));return sync()},restore:revert});
 boot();
 })();

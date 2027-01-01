@@ -75,7 +75,7 @@
   const direction=m.lateral;
   const lnavBank=25,independentBank=15;
   const speedForPitch=valid(flight.tasKt)?flight.tasKt:flight.iasKt;
-  const pitchForVs=vs=>Laws?.pitchForVs(vs,speedForPitch)??clamp(
+  const pitchForVs=vs=>Laws?.pitchForVs(vs,speedForPitch,flight)??clamp(
    2+Math.atan2(vs*.3048/60,Math.max(speedForPitch*.514444,35))*180/Math.PI,-10,15);
   const bankForHeading=(trueTarget,limit=bankLimit)=>Laws?.bankForHeading(flight.trueHeadingDeg,trueTarget,limit)??
    clamp(delta(flight.trueHeadingDeg,trueTarget)*.65,-limit,limit);

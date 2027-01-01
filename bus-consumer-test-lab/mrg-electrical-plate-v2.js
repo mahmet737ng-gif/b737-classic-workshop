@@ -7,10 +7,11 @@
 (function(root){
 'use strict';
 const NS='http://www.w3.org/2000/svg';
-const VERSION='MRG-CL-POWER-PLATE-0005';
+const VERSION='MRG-CL-POWER-PLATE-0006';
 const $=id=>document.getElementById(id);
 let lab=null,figure=null,summary=null,affected=null,selectedInfo=null,affectedPanel=null,layout=null;
-const statusNodes=new Map();
+const statusNodes=new Map(),equipmentNodes=new Map(),equipmentButtons=new Map(),networkControls=new Map();
+let apuStartStatus=null;
 let selected=null,wireSegments=[],busNodes=new Map(),contactNodes=new Map();
 const SOURCE_FEED_WIRES=Object.freeze({
  'M184 263 V343':'generator1@115VAC',
@@ -124,7 +125,7 @@ function hatch(def){
  s('path',p,{d:'M0 0 L6 6 M6 0 L0 6',stroke:'#555', 'stroke-width':.45,opacity:.7,fill:'none'});
 }
 function drawContact(parent,id,x,y,{orientation='vertical',label='',closed=null}={}){
- const g=s('g',parent,{class:'mrg-contact',transform:'translate('+x+' '+y+')','data-contact':id,'data-closed':'unverified','aria-label':id+' electrical symbol (display only)',role:'img'});
+ const g=s('g',parent,{class:'mrg-contact',transform:'translate('+x+' '+y+')','data-contact':id,'data-closed':'unverified','aria-label':id+' training contact state',role:'img'});
  const mark=orientation==='horizontal'?s('g',g,{transform:'rotate(-90)'}):g;
  s('circle',mark,{cx:0,cy:-9,r:1.65,fill:'#fff',stroke:'#333','stroke-width':.75});
  s('circle',mark,{cx:0,cy:9,r:1.65,fill:'#fff',stroke:'#333','stroke-width':.75});
@@ -228,6 +229,12 @@ function linesLayer(parent){
  s('path',g,{d:'M126 377 L119 369 L133 369 Z',class:'mrg-geometry'});
  text(g,445,477,'TR2',7,{'text-anchor':'middle'});
 }
+function equipmentHit(parent,id,x,y,w,h){
+ const g=s('g',parent,{'data-equipment':id,class:'mrg-equipment-node',role:'button',tabindex:0,'aria-label':id+' toggle equipment'});
+ rect(g,x,y,w,h,'mrg-equipment-hit');s('circle',g,{cx:x+w-3,cy:y+3,r:2.5,class:'mrg-equipment-led'});s('title',g,{},id);
+ g.addEventListener('click',()=>selectEquipment(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectEquipment(id);}});equipmentNodes.set(id,g);
+}
+function selectEquipment(id){selected=id;try{lab.toggleEquipment(id);render();}catch(e){selectedInfo.textContent=e.message;}}
 function components(parent){
  const c=s('g',parent,{class:'mrg-components'});
  // Rectangular external AC receptacle and source rectangles.
@@ -301,6 +308,8 @@ function components(parent){
  // Hairline control switch symbols (only actual relay/contact driven nodes animate).
  drawContact(c,'APU_BAT_CHARGER',103,771);
  drawContact(c,'R89',224,768);
+ for(const row of [['EXT',320,105,63,27],['GEN1',114,164,59,36],['APU',288,158,44,28],['GEN2',486,163,45,33],['TR1',229,457,26,28],['TR2',439,457,26,28],['TR3',513,457,26,28],['INV',302,634,29,30],['APU_BAT',137,658,39,38],['CHARGER',206,708,39,24],['APU_CHARGER',136,747,40,24],['EXT_DC',272,754,65,29],['BATTERY',350,753,60,32]])equipmentHit(c,...row);
+
 
 }
 function addTiles(parent){
@@ -328,7 +337,7 @@ function createScene(){
  make('span',legend,'mrg-legend-off','● DIRECT OFF');
  make('span',legend,'mrg-legend-cascade','● CASCADE OFF');
  const acts=make('div',toolbar,'mrg-plate-actions');
- const restore=make('button',acts,null,'RESTORE ALL');
+ const restore=make('button',acts,null,'RESTORE NORMAL');
  restore.addEventListener('click',()=>document.getElementById('allOn')?.click());
  const change=make('button',acts,null,'RESET TEST');
  change.addEventListener('click',()=>document.getElementById('resetLab')?.click());
@@ -337,8 +346,18 @@ function createScene(){
  const sidebar=make('aside',grid,'mrg-quick-panel');
  make('div',sidebar,'mrg-quick-kicker','ATA 24  /  LAB');
  make('h3',sidebar,'mrg-quick-title','BUS DISTRIBUTION');
- make('p',sidebar,'mrg-quick-description','Select any powered bus to simulate a failure and highlight the affected circuit.');
+ make('p',sidebar,'mrg-quick-description','Select sources or converters to connect, fail or restore. Bus and contact status follow the same model.');
+ const controls=make('div',sidebar,'mrg-network-controls');
+ const specs=[['onGround','GROUND / FLIGHT', [['true','GROUND'],['false','FLIGHT']]],['batterySwitch','BATTERY SWITCH',[['true','ON'],['false','OFF']]],['busTransferAuto','BUS TRANS',[['true','AUTO'],['false','OFF']]],['glideslopeCaptured','GLIDE SLOPE',[['false','NOT CAPTURED'],['true','CAPTURED']]],['standbySelector','STANDBY POWER',[['AUTO','AUTO'],['OFF','OFF'],['BAT','BAT']]],['groundServiceSelected','GROUND SERVICE',[['false','OFF'],['true','ON']]]];
+ for(const [id,title,opts] of specs){const label=make('label',controls,'mrg-net-label',title);const select=make('select',label,'mrg-net-select');select.setAttribute('aria-label',title);for(const [v,t] of opts){const o=make('option',select,null,t);o.value=v;}select.addEventListener('change',()=>lab.setNetworkControl(id,select.value==='true'?true:select.value==='false'?false:select.value));networkControls.set(id,select);}
  const quickList=make('div',sidebar,'mrg-quick-list');
+ make('h4',quickList,'mrg-list-heading','SOURCES & CONVERTERS');
+ for(const eq of Object.values(lab.getSession().getNetwork().equipment)){
+ const button=make('button',quickList,'mrg-quick-bus mrg-quick-equipment');button.type='button';button.dataset.equipment=eq.id;
+ const block=make('span',button,'mrg-eq-info');make('span',block,'mrg-quick-name',eq.label);make('small',block,'mrg-eq-detail',eq.detail);
+ make('span',button,'mrg-quick-state','');button.addEventListener('click',()=>selectEquipment(eq.id));equipmentButtons.set(eq.id,button);}
+ apuStartStatus=make('p',quickList,'mrg-apu-status');
+ make('h4',quickList,'mrg-list-heading','DISTRIBUTION BUSES');
  for(const [key,b]of Object.entries(BUS)){
   const button=make('button',quickList,'mrg-quick-bus');
   button.type='button';button.dataset.key=key;
@@ -367,14 +386,22 @@ function createScene(){
  selectedInfo=make('p',aside,'mrg-affected-selection');
  affected=make('div',aside,'mrg-affected-scroll');
  const foot=make('p',panel,'mrg-plate-note');
- foot.textContent='Training schematic based on MRG IV.6 page 152. Only colored bus blocks are interactive. Relay contacts, GEN/APU symbols and power-source switching are display-only; no aircraft-specific relay behavior is asserted.';
+ foot.textContent='Training schematic based on MRG IV.6 page 152. Sources, converters and 24 bus test paths are interactive. Contacts follow the functional FCOM Chapter 6 model, not an installation-specific WDM. Optional dedicated APU battery/charger branch is a training approximation. Source availability and contact closure are distinct.';
  const metrics=document.querySelector('.metrics');
  if(!metrics)throw Error('Bus Lab metrics host missing');
  metrics.after(panel);
 }
 function render(){
  if(!lab||!figure)return;
- const session=lab.getSession(),power=session.busStates,cuts=new Set(session.disabled);
+ const session=lab.getSession(),power=session.busStates,cuts=new Set(session.disabled),net=session.getNetwork();
+ if(net){
+  for(const [id,node] of equipmentNodes){const e=net.equipment[id],v=!e.enabled?'OFF':!e.operative?'UNPOWERED':e.connected?'CONNECTED':'AVAILABLE';node.dataset.state=v;node.setAttribute('aria-pressed',String(e.enabled));node.setAttribute('aria-label',e.label+' '+v);node.querySelector('title').textContent=e.label+' · '+v+' · '+e.detail;}
+  for(const [id,node] of equipmentButtons){const e=net.equipment[id],v=!e.enabled?'OFF':!e.operative?'UNPOWERED':e.connected?'CONNECTED':'AVAILABLE';node.dataset.state=v;node.querySelector('.mrg-quick-state').textContent=v;node.querySelector('.mrg-eq-detail').textContent=e.detail;node.setAttribute('aria-pressed',String(e.enabled));}
+  for(const [id,node] of contactNodes){const closed=net.contacts[id];node.g.dataset.closed=String(closed===true);node.g.setAttribute('aria-label',id+' '+(closed?'CLOSED':'OPEN'));}
+  for(const [id,el] of networkControls)el.value=String(net.config[id]);
+  apuStartStatus.textContent='APU START DC SUPPLY: '+(net.apuStart?'AVAILABLE':'UNAVAILABLE')+' · OPTIONAL APU BRANCH '+(net.optional?'ENABLED':'NOT SELECTED');
+ }else{for(const node of contactNodes.values())node.g.dataset.closed='unverified';for(const node of equipmentNodes.values())node.dataset.state='UNVERIFIED';for(const node of equipmentButtons.values()){node.dataset.state='UNVERIFIED';node.querySelector('.mrg-quick-state').textContent='INDEPENDENT';}}
+
  for(const [key,node]of busNodes){
   const status=power[key]===true?'ON':cuts.has(key)?'CUT':'CASCADE';
   node.dataset.status=status;node.dataset.selected=String(key===selected);
@@ -384,7 +411,11 @@ function render(){
   if(title)title.textContent=BUS[key].lines.join(' ')+' · '+(status==='ON'?'POWERED':status==='CUT'?'DIRECT OFF':'CASCADE OFF')+' · click to toggle';
  }
  for(const segment of wireSegments){
-  const state=classifyWire(segment,power,cuts);
+  let state=classifyWire(segment,power,cuts);
+  if(net){const d=segment.node.getAttribute('d'),eq=net.equipment,contact=net.contacts;
+   const exact={'M271 288 H332 L351 278 L369 288 H420':net.evalResult.feed.transferSource[1]==='GENERATOR_BUS_2','M419 288 H351 L332 278 H271':net.evalResult.feed.transferSource[2]==='GENERATOR_BUS_1','M116 297 V339 H131 V377':contact.GROUND_SVC,'M143 195 V205 H136 V242':eq.GEN1.connected,'M151 195 V218 H260 V242':eq.GEN1.connected,'M519 195 V210 H519 V242':eq.GEN2.connected,'M296 186 V200 H257 V209':contact.GEN1_APU,'M319 184 V200 H397 V209':contact.GEN2_APU,'M257 222 V242':contact.GEN1_APU,'M397 222 V242':contact.GEN2_APU,'M350 132 V143 H458 V164':contact.GEN2_EXTERNAL,'M350 132 V143 H197 V164':contact.GEN1_EXTERNAL,'M242 484 V519':eq.TR1.operative,'M452 484 V519':eq.TR2.operative,'M526 485 V496 H452':eq.TR3.operative,'M242 497 H527':contact.R9,'M166 606 V617':power['standby@115VAC'],'M247 606 V617':power['standby@28VDC'],'M316 650 V634':eq.INV.connected,'M174 676 H205 V719':eq.APU_BAT.operative,'M166 771 H205':eq.APU_CHARGER.operative,'M242 719 H280 V728 H355':eq.CHARGER.operative};
+   if(Object.hasOwn(exact,d))state=exact[d]?'ON':'CASCADE';
+  }
   segment.node.dataset.power=state==='ON'?'ON':'OFF';
   segment.node.dataset.failureType=state;
  }
@@ -404,7 +435,7 @@ function render(){
  layout.dataset.hasFailures=String(showFailures);
  affectedPanel.hidden=false;
  summary.textContent=direct+' DIRECT BUS OFF  ·  '+downstream+' DOWNSTREAM OFF  ·  '+off+' DEVICES OFF  ·  '+partial+' DEGRADED';
- selectedInfo.textContent=selected?
+ selectedInfo.textContent=selected&&net?.equipment[selected]?net.equipment[selected].label+' · '+(net.equipment[selected].operative?'AVAILABLE':'OFF / NO INPUT')+' · '+net.equipment[selected].detail:selected?
   selected.split('@')[0].toUpperCase()+' · '+selected.split('@')[1]+' · '+(power[selected]===true?'POWERED':cuts.has(selected)?'DIRECT INTERRUPTION':'UPSTREAM SOURCE UNAVAILABLE'):
   'Tap a colored bus in the original-format drawing to inject its failure.';
  const grouped=new Map();
@@ -450,7 +481,7 @@ function mount(){
  createScene();render();
  root.B737MRGElectricalPlateV2=Object.freeze({
   version:VERSION,refresh:render,select:toggle,
-  getContacts:()=>Object.fromEntries([...contactNodes].map(([k])=>[k,'display-only'])),
+  getContacts:()=>({...lab.getSession().getNetwork()?.contacts}),getEquipment:()=>({...lab.getSession().getNetwork()?.equipment}),toggleEquipment:selectEquipment,
   getPower:()=>({...lab.getSession().busStates}),
   getWires:()=>wireSegments.map(({node,bus,from})=>({bus,from,state:node.dataset.failureType})),
   getGeometry:()=>Object.fromEntries(Object.entries(BUS).map(([k,v])=>[k,{...v}]))

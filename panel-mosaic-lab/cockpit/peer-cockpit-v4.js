@@ -129,9 +129,85 @@
 
   // Each iframe has its own JS heap and can reload independently of SSE.
   // Reconcile mounted physical owners against the last known shared detents.
+  const photoGuardId=id=>/^owner18:[a-z0-9-]{1,48}$/.test(id)||/^pmc-cover:[12]$/.test(id);
+  function photoGuards(){
+    const all={};
+    for(const w of [win,byId('overheadFrame')?.contentWindow]){
+      const owner=w?.B737GuardOwner18;
+      for(const [id,state] of Object.entries(owner?.crewInspect?.()??{}))
+        if(/^[a-z0-9-]{1,48}$/.test(id)&&state&&['open','closed'].includes(state.guard)&&typeof state.value==='string')
+          all['owner18:'+id]=state;
+    }
+    const pmc=byId('overheadFrame')?.contentWindow?.B737PMCGlassGuardV1;
+    for(const state of pmc?.getState?.()??[]) if([1,2].includes(state.engine)&&typeof state.open==='boolean')
+      all['pmc-cover:'+state.engine]={guard:state.open?'open':'closed',value:'COVER'};
+    return all;
+  }
+  function snapshotWithPhotoGuards(base){
+    return base?{...base,guards:{...base.guards,...photoGuards()}}:null;
+  }
+  function actualOverhead(){return snapshotWithPhotoGuards(byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.snapshot?.());}
+  function applyPhotoGuard(entry){
+    const {id,value}=entry;
+    if(!value||typeof value.open!=='boolean'||typeof value.value!=='string')return false;
+    const child=byId('overheadFrame')?.contentWindow;
+    if(id.startsWith('pmc-cover:')){
+      return value.value==='COVER'&&child?.B737PMCGlassGuardV1?.crewCover?.(Number(id.slice(10)),value.open)===true;
+    }
+    const key=id.slice(8);
+    for(const w of [win,child]){
+      const owner=w?.B737GuardOwner18;
+      if(Object.hasOwn(owner?.crewInspect?.()??{},key)){
+        // Events are ordered native intent; full state repair is render-only
+        // on followers, so a late join never retriggers a latched effect.
+        const checkpoint=!entry.client||['crew-shared','crew-restore'].includes(entry.client);
+        const mode=checkpoint&&!roster?.manager?'FOLLOWER_SNAPSHOT':'HOST_INTENT';
+        return owner.crewApply(key,value,mode);
+      }
+    }
+    return false;
+  }
+  const indicator=()=>win.B737UnifiedEngineIndicationsV2;
+  let declaredFuelEpoch=0,fuelEpoch=null,fuelSeq=0,fuelPending=null,fuelSent='',fuelBusy=false,fuelPublishedAt=-Infinity;
+  const fuelCurrentEpoch=()=>declaredFuelEpoch;
+  function selectFuelEpoch(){
+    const epoch=fuelCurrentEpoch();
+    if(fuelEpoch!==epoch){fuelEpoch=epoch;fuelSeq=0;fuelPending=null;fuelSent='';}
+    return indicator()?.assignCrewFuelEpoch?.(roomId,epoch)===true;
+  }
+  function acceptFuelDisplay(frame){
+    if(fuelEpoch!==fuelCurrentEpoch())selectFuelEpoch();
+    if(client===controller||!frame||frame.room!==roomId||frame.epoch!==fuelCurrentEpoch()||
+       !Number.isSafeInteger(frame.seq)||frame.seq<=fuelSeq)return false;
+    if(!fuelPending||frame.seq>fuelPending.seq)fuelPending=frame;
+    restoreFuelDisplay();return true;
+  }
+  function restoreFuelDisplay(){
+    if(client===controller||!fuelPending||!selectFuelEpoch())return;
+    if(indicator()?.restoreCrewFuel?.(fuelPending)===true){fuelSeq=fuelPending.seq;fuelPending=null;}
+  }
+  function sampleFuelDisplay(){
+    if(!online||pendingScenario||!roster?.manager||client!==controller||fuelBusy||
+       performance.now()-fuelPublishedAt<320||!selectFuelEpoch())return;
+    const state=indicator()?.crewFuelState?.();if(!state)return;
+    const sig=JSON.stringify(state);if(sig===fuelSent)return;
+    const seq=fuelSeq+1,epoch=fuelCurrentEpoch();
+    const frame={schema:'B737_FUEL_DISPLAY_V1',room:roomId,epoch,seq,...state};
+    fuelBusy=true;fuelPublishedAt=performance.now();
+    send('fuelDisplay',{frame}).then(result=>{
+      if(result?.accepted===true&&result.seq===seq&&fuelEpoch===epoch){fuelSeq=seq;fuelSent=sig;}
+    }).catch(error=>{syncFailures.push({at:Date.now(),type:'fuelDisplay',reason:error.message});if(syncFailures.length>60)syncFailures.shift();})
+    .finally(()=>{fuelBusy=false});
+  }
+  win.B737FuelCrewTransportV1=Object.freeze({isFollower:()=>!!role&&client!==controller,send(cmd){
+    if(!online||!role||role==='observer'||client===controller||replay||!cmd)return {accepted:false,reason:'Shared fuel owner unavailable'};
+    const value=cmd.type==='RESET_FUEL_USED'?'RESET':cmd.type==='FUEL_MODE'?cmd.value:null;
+    if(!['RATE','USED','RESET'].includes(value))return {accepted:false,reason:'Invalid fuel display command'};
+    command('fuelDisplayCommand','selector',value);return {accepted:true,pending:true};
+  }});
   function reconcileMountedOverhead() {
     const expected = lastReceivedOverhead ?? currentOverhead;
-    const actual = byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.snapshot?.();
+    const actual = actualOverhead();
     if (!expected || !actual || pendingScenario || (activeScenario?.config?.preset==='FINAL_10'&&!activeScenario.ready)) return;
     for (const [type, groupName] of [['guard','guards'],['rotary','rotaries'],['toggle','toggles']]) {
       for (const [id, state] of Object.entries(expected[groupName] ?? {})) {
@@ -169,6 +245,11 @@
         if(!replay&&inner===frame.contentDocument)relaySwitch({...event.detail,kind});
       },true);
     }
+    child.addEventListener('b737:pmc-control',event=>{
+      const d=event.detail;
+      if(inner===frame.contentDocument&&d?.action==='cover'&&[1,2].includes(d.engine)&&typeof d.open==='boolean')
+        command('guard','pmc-cover:'+d.engine,{open:d.open,value:'COVER'});
+    },true);
     directOverhead.add(inner);
   }
   function bindFrames() {
@@ -260,7 +341,7 @@
     snapshotTimer = setTimeout(() => {
       snapshotTimer = null;
       if (transportBusy() || !roster?.manager || !online || !currentOverhead || pendingScenario || (activeScenario?.config?.preset==='FINAL_10'&&!activeScenario.ready)) return;
-      const overhead = currentOverhead;
+      const overhead = snapshotWithPhotoGuards(currentOverhead);
       const serialized = JSON.stringify(overhead);
       if (serialized === lastPublishedOverhead) return;
       lastPublishedOverhead = serialized;
@@ -273,6 +354,8 @@
   const flight = () => win.B737UnifiedFlightScenarioV1;
   const radio = () => win.B737UnifiedVHFDualV1;
   function available(entry) {
+    if(entry.type==='fuelDisplayCommand')return client!==controller||indicator()?.getState?.()?.ready===true;
+    if(entry.type==='guard'&&photoGuardId(entry.id))return Object.hasOwn(photoGuards(),entry.id);
     if (['toggle', 'rotary', 'guard'].includes(entry.type)) {
       return byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.ready();
     }
@@ -308,6 +391,13 @@
 
   function apply(entry) {
     const {type, id, value} = entry;
+    if(type==='fuelDisplayCommand'){
+      if(client!==controller)return true;
+      const result=indicator()?.command?.(value==='RESET'?{type:'RESET_FUEL_USED'}:{type:'FUEL_MODE',value});
+      if(result===null||result===undefined||result===false||result?.accepted===false)return false;
+      fuelSent='';sampleFuelDisplay();return true;
+    }
+    if(type==='guard'&&photoGuardId(id))return applyPhotoGuard(entry);
     switch (type) {
       case 'toggle':
       case 'rotary':
@@ -416,7 +506,7 @@
     // Check the real child owner's detents, not only the last SSE message.
     // A stale local storage value or a recreated iframe needs correction
     // even when the host snapshot JSON itself has not changed.
-    const installed = byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.snapshot?.();
+    const installed = actualOverhead();
     for (const [type, group] of [['guard', guards], ['rotary', rotaries], ['toggle', toggles]]) {
       const groupName = type === 'guard' ? 'guards' : type === 'rotary' ? 'rotaries' : 'toggles';
       for (const [id, value] of Object.entries(group)) {
@@ -449,7 +539,7 @@
     lastSharedSequence = shared.sequence;
     lastSequence = Math.max(lastSequence, shared.sequence);
     lastReceivedOverhead = shared.overhead;
-    const actual = byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.snapshot?.();
+    const actual = actualOverhead();
     const push = (entry, actualValue, desired) => {
       if(pendingControls.has(controlKey(entry.type,entry.id)))return;
       for (let i=queue.length-1;i>=0;i--) {
@@ -484,6 +574,8 @@
   function receiveScenario(scenario) {
     const previousGeneration = activeScenario?.generation ?? null;
     activeScenario = scenario?.active ? scenario : null;
+    if(Number.isSafeInteger(scenario?.fuelEpoch)&&scenario.fuelEpoch>=declaredFuelEpoch)declaredFuelEpoch=scenario.fuelEpoch;
+    selectFuelEpoch();
     if ((activeScenario?.generation ?? null) !== previousGeneration)
       lastScenarioReport = '';
     if(activeScenario&&activeScenario.generation>scenarioGeneration&&!queue.some(item=>item.type==='loadFlight'&&item.sequence===activeScenario.generation)){
@@ -560,7 +652,7 @@
     auditBusy=true;const before=Date.now();
     try{
       const stale=!lastFlightPacket||performance.now()-lastFlightAt>1250;
-      const data=await (roster?.manager?send('cockpit'):send('audit',{sequence:lastSequence,snapshotVersion,stale}));
+      const data=await (roster?.manager?send('cockpit'):send('audit',{sequence:lastSequence,snapshotVersion,stale,fuelDisplaySeq:fuelSeq}));
       const after=Date.now();
       if(Number.isFinite(data.serverAt))serverOffset=data.serverAt-(before+after)/2;
       if(data.shared&&data.shared.sequence>lastSequence&&!transportBusy()&&!pendingScenario){
@@ -574,6 +666,7 @@
           }
         }
       }
+      if(data.fuelDisplay)acceptFuelDisplay(data.fuelDisplay);
       if(!pendingScenario&&data.flight&&data.flight.generation===(activeScenario?.generation||0)&&client!==controller&&(!lastFlightPacket||data.flight.serverAt>lastFlightPacket.serverAt)){latestFlight=data.flight;receiveFlight();}
     }catch(error){syncFailures.push({at:Date.now(),type:'audit',reason:error.message});if(syncFailures.length>60)syncFailures.shift();}
     finally{auditBusy=false;}
@@ -615,7 +708,7 @@
         // Explicitly verify the installed switch owner's real detent before
         // acknowledging that a replicated Overhead change was successful.
         if (['toggle','rotary','guard'].includes(entry.type)) {
-          const observed=byId('overheadFrame')?.contentWindow?.B737CrewOverheadV1?.snapshot?.();
+          const observed=actualOverhead();
           const group=entry.type==='toggle'?'toggles':entry.type==='rotary'?'rotaries':'guards';
           const target=entry.type==='guard' ?
             {guard:entry.value.open?'open':'closed',value:entry.value.value}:entry.value;
@@ -707,6 +800,10 @@
   });
 
   const listen = (target, name, project) => target.addEventListener(name, event => project(event.detail ?? {}));
+  listen(win,'b737:guard-changed',d=>{
+    if(d.source==='owner18-photo-v1'&&/^[a-z0-9-]{1,48}$/.test(d.id)&&typeof d.closed==='boolean'&&typeof d.value==='string')
+      command('guard','owner18:'+d.id,{open:!d.closed,value:d.value});
+  });
   listen(win, 'b737:aircraft-profile-change', d => {
     if (d.reason === 'updated' && roster?.manager) {
       command('profile', 'aircraft', peer.selections(d.profile));
@@ -833,6 +930,7 @@
       readRoster(data);
       // The feed applies the handshake snapshot before draining newer controls.
       const feed = peer.feed();
+      setInterval(()=>{if(!online)return;restoreFuelDisplay();sampleFuelDisplay();if(roster?.manager)publishHostSnapshot();},333);
       feed.addEventListener('open', () => {
         online = true; receiveFlight();flight()?.crewFollower(client !== controller); refreshStatus(); flushCommands(); publishHostSnapshot();
         if(roster?.manager){
@@ -854,6 +952,7 @@
         pendingFmc=JSON.parse(event.data);applyFmc();
       });
       feed.addEventListener('scenario', event => receiveScenario(JSON.parse(event.data)));
+      feed.addEventListener('fuelDisplay',event=>acceptFuelDisplay(JSON.parse(event.data)));
       feed.addEventListener('command', event => {
         const entry = JSON.parse(event.data);
         if (entry.sequence <= lastSequence) return;
@@ -912,3 +1011,4 @@
   });
   connect();
 })(window, document);
+

@@ -146,12 +146,10 @@
   return bus===true&&(primary===true||secondary===true);
  }
  function observations(win){
-  const doc=win.document,owner=win.B737ISNCockpitV1;
-  const liveElectrical=owner?.getLiveElectrical?.(),livePumps=owner?.getLivePumps?.();
-  const pack=liveElectrical&&livePumps?null:owner?.getState?.();
+  const doc=win.document,owner=win.B737ISNCockpitV1,pack=owner?.getState?.();
   const live=owner?.getECUState?.(),lab=win.B737HydraulicLabV1;
   const feedEngine=win.B737ClassicBusConsumersV1;
-  const dist=liveElectrical??pack?.state?.electrical;
+  const dist=pack?.state?.electrical;
   const buses=dist&&feedEngine?.defineBuses?.(dist);
   const electrical=Object.fromEntries(Object.entries(POWER).map(([id,[bus,voltage,cb]])=>{
    const upstream=tri(buses?feedEngine.getBus(buses,bus,voltage).sourceStatus:dist?.bus?.[bus]);
@@ -188,12 +186,28 @@
   return {registration,simulationElapsedSec:flight?.elapsedSec,gearMoving,gearRetractedFraction,parkingApplied,lgtuPowerAvailable,forceFightMonitorClosed:tri(win.B737UnifiedCB?.available?.('flight.forceFightMonitor')),rudderLoadLimiterClosed:tri(win.B737UnifiedCB?.available?.('flight.rudderLoadLimiter')),standbyRudderControl:available('flight.standbyRudderControl','battery'),rudderRadioAltitudeFt:radioHeight,rudderRadioAltitudeInvalid:invalidRA,rudderN1Difference:n1.every(Number.isFinite)?Math.abs(n1[0]-n1[1]):null,switches,electrical,flightControl,alternateArmed,standbyPower,alternateMotor,flapActual,onGround:typeof flight?.airborne==='boolean'?!flight.airborne:undefined,edp:{A:live?.engines?.engine1?.hydraulic?.engineDrivenPressurePsi,
    B:live?.engines?.engine2?.hydraulic?.engineDrivenPressurePsi},
    fire:{A:fire?.ENG1?.pulled,B:fire?.ENG2?.pulled},
-   pumps:{'hyd-elec-2':(livePumps??pack?.state?.pumps)?.['hyd.electricPumpA']?.operating,
-    'hyd-elec-1':(livePumps??pack?.state?.pumps)?.['hyd.electricPumpB']?.operating},
+   pumps:{'hyd-elec-2':pack?.state?.pumps?.['hyd.electricPumpA']?.operating,
+    'hyd-elec-1':pack?.state?.pumps?.['hyd.electricPumpB']?.operating},
    labFaults:lab?.getOutput?.()?.faults||[],brakeApplied:brake?.manualBrakesApplied};
  }
  function mount(win){
   const instructorFaults=new Set(),instructorLeakSeverity=new Map();
+  const follower=()=>win.B737CrewAuthorityV1?.isFollower()===true;
+  let crewHydraulic=null,hostFlap=null,hostYaw=null;
+  function mirrorHydraulic(){
+   if(!crewHydraulic)return output;const a=crewHydraulic,physical=a.physical,p=physical.pressurePsi;
+   publish({...a.output});const frame=win.document.getElementById('overheadFrame')?.contentWindow;
+   const physicalKey=JSON.stringify(physical);if(lastPhysical!==physicalKey){lastPhysical=physicalKey;win.dispatchEvent(new win.CustomEvent('b737:ata29-physical-change',{detail:physical}));}
+   if(frame){const lamps=physical.lamps||{},signature=JSON.stringify(lamps);if(lastFrame!==frame||lastLamps!==signature){lastFrame=frame;lastLamps=signature;frame.postMessage?.({type:'b737:cockpit-command',action:'ata29-projection',lamps},win.location?.origin);}
+    if(a.flap){const key=JSON.stringify(a.flap);if(lastFlapFrame!==frame||lastFlapPacket!==key){frame.postMessage(a.flap,win.location.origin);lastFlapFrame=frame;lastFlapPacket=key;}}
+    if(a.yaw!==null&&frame.B737OverheadToggles?.setInterlock){const owner=frame.B737OverheadToggles;if(yawFrame!==frame||yawInterlock!==a.yaw){owner.setInterlock('yaw-damper',a.yaw);yawInterlock=a.yaw;yawFrame=frame;}}
+    const le=frame.B737LEDevicesTrainer;if(le?.dispatch&&physical.capabilities?.ptu&&Number.isFinite(p?.A)&&Number.isFinite(p?.B)){const a=p.A>=1300,ptu=physical.capabilities.ptu.active===true,key=JSON.stringify([a,ptu]);if(lastPtuFrame!==frame||lastPtuKey!==key){le.dispatch({type:'HYDRAULIC',system:'A',value:a});le.dispatch({type:'PTU',value:ptu});lastPtuFrame=frame;lastPtuKey=key;}}
+   }
+   const ab=win.B737AutobrakeUnified,abInput=ab?.getState?.()?.inputs;if(physical.brakes&&Number.isFinite(p?.B)&&abInput&&abInput.hydraulicBAvailable!==physical.brakes.normalBrakes)ab.updateSensors({hydraulicBAvailable:physical.brakes.normalBrakes});
+   win.B737EISNeedlesV1?.refreshHydraulics?.();win.B737HydraulicPhotoNeedlesV3?.update?.();win.B737BrakePressureGaugeMainV1?.update?.();return output;
+  }
+  function readCrewHydraulic(){const physical=projection?.physical?.();if(follower()||!physical)return null;return JSON.parse(JSON.stringify({schema:'B737_HOST_HYDRAULIC_V1',physical,output,yaw:hostYaw,flap:hostFlap}));}
+  function applyCrewHydraulic(a){if(!follower()||a?.schema!=='B737_HOST_HYDRAULIC_V1'||!a.physical?.pressurePsi||!a.physical?.quantityPct||!a.output||Object.keys(a.output).some(k=>!Object.hasOwn(KEYS,k))||JSON.stringify(a).length>8192)return false;crewHydraulic=JSON.parse(JSON.stringify(a));mirrorHydraulic();return true;}
   let projection,last=win.performance.now(),output=EMPTY,lastFrame,lastLamps='',lastPhysical='',lastFlapFrame=null,lastFlapPacket='',lastPtuFrame=null,lastPtuKey='',yawLostSince=null,yawInterlock=null,yawFrame=null;
   function publish(next){
    const changed=Object.keys(KEYS).some(id=>output[id]!==next[id]);
@@ -203,6 +217,7 @@
   function update(){
    const core=win.B737ClassicHydraulicLabCoreV1;
    const now=win.performance.now(),dt=(now-last)/1000;last=now;
+   if(follower()&&(crewHydraulic||win.document.documentElement.dataset.unifiedWelcome==='entered'))return mirrorHydraulic();
    if(!core)return output;
    projection??=create(core);
    const obs=observations(win);
@@ -218,7 +233,7 @@
     const powerAC=feed('yaw.ac','115VAC'),powerDC=feed('yaw.dc','28VDC');
     const electricalLost=powerAC===false||powerDC===false,controlLost=['OFF','STBY RUD'].includes(obs.flightControl.B);
     if(electricalLost)yawLostSince??=now;else yawLostSince=null;
-    const tripped=controlLost||yawLostSince!==null&&now-yawLostSince>=2000;
+    const tripped=controlLost||yawLostSince!==null&&now-yawLostSince>=2000;hostYaw=!tripped;
     const owner=frame.B737OverheadToggles;
     if(owner?.setInterlock&&owner?.setCrewSwitch){if(tripped&&owner.getState()?.['yaw-damper']==='ON'){owner.setInterlock('yaw-damper',true);owner.setCrewSwitch('yaw-damper','OFF');yawInterlock=null;}
      if(yawFrame!==frame||yawInterlock!==!tripped){owner.setInterlock('yaw-damper',!tripped);yawInterlock=!tripped;yawFrame=frame;}}
@@ -229,7 +244,7 @@
    }
    if(frame&&physical){
     const packet={type:'b737:cockpit-command',action:'alternate-flaps-hydraulic',pressureB:p?.B,standbyPsi:physical.standby?.pressurePsi,alternateMotor:obs.alternateMotor,bypassFailed:obs.labFaults.includes('ALT_FLAP_BYPASS_FAIL')||obs.instructorFaults.includes('ALT_FLAP_BYPASS_FAIL')};
-    const key=JSON.stringify(packet);
+    hostFlap=packet;const key=JSON.stringify(packet);
     // Re-send until the iframe's actual controls load, then only upon changes.
     let ready=false;try{ready=!!frame.B737LEDevicesTrainer&&!!frame.B737GuardOwner18?.inspect?.()?.['alternate-flaps-master']&&!!frame.B737OverheadToggles;}catch{}
     if(!ready||lastFlapFrame!==frame||lastFlapPacket!==key){
@@ -260,19 +275,21 @@
    return output;
   }
   win.B737HydraulicNeedleSourceV1=Object.freeze({
+   readCrewState:readCrewHydraulic,applyCrewState:applyCrewHydraulic,
    getInstructorFaults:()=>[...instructorFaults],
    getInstructorLeakSeverity:id=>instructorFaults.has(id)?instructorLeakSeverity.get(id)??null:null,
    setInstructorFault(id,active,severity){
     const role=win.document.documentElement?.dataset?.crewRole;
-    if(role&&role!=='instructor')throw Error('Instructor only');
+    if(role&&!['captain','firstOfficer','instructor'].includes(role))throw Error('Read-only crew role');
     if(!win.B737ClassicHydraulicLabCoreV1?.getFault(id)||typeof active!=='boolean')throw Error('Unknown hydraulic fault');
     if(severity!==undefined&&(!active||!win.B737ClassicHydraulicLabCoreV1.validLeakSeverity?.(id,severity)))throw Error('Invalid hydraulic leak severity');
     if(active){instructorFaults.add(id);if(severity!==undefined)instructorLeakSeverity.set(id,severity);}
     else{instructorFaults.delete(id);instructorLeakSeverity.delete(id);}
     update();
     return {accepted:instructorFaults.has(id)===active&&(!active||severity===undefined||instructorLeakSeverity.get(id)===severity)};
-   },get:()=>({...output}),getHydraulicState:()=>projection?.physical?.()??null,update,
+   },get:()=>({...output}),getHydraulicState:()=>follower()&&crewHydraulic?crewHydraulic.physical:projection?.physical?.()??null,update,
    applyBrake:count=>{
+    if(follower())return output.BRAKE??null;
     const p=projection?.applyBrake(count)??null;
     publish(projection?.get()??EMPTY);return p;
    }});

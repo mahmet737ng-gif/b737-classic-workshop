@@ -17,8 +17,9 @@ try{
  })).concat([1,2].map(n=>Object.freeze({id:'oilQuantity_'+n,engine:'engine'+n,signal:'oilQuantity',
   cx:n===1?984:1095,cy:741,decimals:0,integerDigits:3,divisor:1,unit:'%FULL',template:'999',drum:false,scale:.83}))));
  const values=new Map(specs.map(s=>[s.id,{value:['n1','n2'].includes(s.signal)?0:null,source:'INITIAL'}]));
+ const specById=new Map(specs.map(s=>[s.engine+'/'+s.signal,s]));
  const mounted=new Map(),ecuOwned=new Set(),backendOwned=new Set(),startFallbacks=new Map();
- const advisory=new Set();
+ const advisory=new Set(),activeSlots=new Set(),dirtyParts=new Set(),dirtyReadings=new Set(specs.map(s=>s.id));
  function applyStartAdvisory(part){
   if(part.variant!=='EIS'||part.spec.signal!=='egt')return;
   const active=advisory.has(part.spec.engine);
@@ -160,11 +161,14 @@ try{
      x:cell.x,y:-offset*font.style.drumStride,'data-drum-glyph':offset,
      ...(tall&&Math.abs(offset)===1?{'data-eis-adjacent-digit':offset}:{})}));
     return {clip,fixed,tape,glyphs,x:cell.x,power:cell.character==='.'?null:--position,
-     wheel:null,character:' ',base:null,offset:null};
+     wheel:null,character:' ',base:null,offset:null,lastVisibility:'hidden'};
    });
    group.dataset.displayUnit=spec.unit;
    group.setAttribute('transform',photoTransform);
    const part={spec,variant,group,slots,width,text:null,dirty:true};
+    for(const slot of slots)slot.part=part;
+    dirtyParts.add(part);
+    dirtyReadings.add(spec.id);
     mounted.set(variant+'.'+spec.id,part);
     applyConventionalPowerGate(part);
     applyStartAdvisory(part);
@@ -173,7 +177,10 @@ try{
  }
  function removeLayer(variant,svg){
   if(svg)svg.remove();
-  for(const [key,part]of mounted)if(part.variant===variant)mounted.delete(key);
+  for(const [key,part]of mounted)if(part.variant===variant){
+   for(const slot of part.slots)activeSlots.delete(slot);
+   dirtyParts.delete(part);mounted.delete(key);
+  }
  }
  function mount(){
   const piece=document.querySelector('#region-main .texture-piece[data-piece="engine"]');if(!piece)return false;
@@ -186,16 +193,26 @@ try{
     const registered=conventionalSpecs();
     if(registered.length){removeLayer('CONVENTIONAL',conventionalLayer);conventionalLayer=createLayer(host,registered,'CONVENTIONAL');}
    }
-   if(conventionalLayer)Object.assign(conventionalLayer.style,{width:'1463px',height:'1075px',transform:layout.cssMatrix});
+   if(conventionalLayer){
+    const style=conventionalLayer.style;
+    if(style.width!=='1463px')style.width='1463px';
+    if(style.height!=='1075px')style.height='1075px';
+    if(style.transform!==layout.cssMatrix)style.transform=layout.cssMatrix;
+   }
   }
-  syncTargets();paint();schedule();return true;
+  syncTargets();schedule(paint());return true;
  }
  function syncTargets(){if(!mounted.size)return;
-  for(const part of mounted.values()){
-   const spec=part.spec,reading=values.get(spec.id);
-   const text=font.format(reading.value,spec);part.group.dataset.source=reading.source;
+  for(const id of dirtyReadings)for(const variant of ['EIS','CONVENTIONAL']){
+   const part=mounted.get(variant+'.'+id);if(!part)continue;
+   const spec=part.spec,reading=values.get(id);
+   if(part.group.dataset.source!==reading.source)part.group.dataset.source=reading.source;
+   // Same immutable sample: its formatted glyphs and targets are unchanged.
+   if(part.reading===reading)continue;
+   part.reading=reading;
+   const text=font.format(reading.value,spec);
    if(part.text===text)continue;
-   part.text=text;part.dirty=true;part.group.dataset.value=text;
+   part.text=text;part.dirty=true;dirtyParts.add(part);part.group.dataset.value=text;
    part.group.setAttribute('aria-label',spec.engine+' '+spec.signal+' '+text+' '+(part.group.dataset.displayUnit||spec.unit));
    const padded=text.padStart(spec.template.length,' ');
    const numeric=Number.isFinite(Number(text));
@@ -204,54 +221,86 @@ try{
     const character=padded[i]||' ';slot.character=character;
     if(slot.power!==null&&numeric&&(character===' '||/^[0-9]$/.test(character))){
      const column=Math.floor(ticks/10**slot.power);
-     if(!slot.wheel)slot.wheel=font.createWheel(column);else slot.wheel.setColumn(column);
+     if(!slot.wheel){slot.wheel=font.createWheel(column);slot.state=slot.wheel.snapshot();}
+     else slot.state=slot.wheel.setColumn(column);
      // The shared Conventional display animation already moves the value.
      // Snapping this wheel to its synchronized frame removes the old
      // second phase-lag; EIS retains its own drum movement.
      if(!raf||reading.snap===true||
       (part.variant==='CONVENTIONAL'&&reading.source==='ENGINE_INDICATION_SYNC_V1'))
-      slot.wheel.snap(column);
-     slot.fixed.setAttribute('visibility','hidden');
+      slot.state=slot.wheel.snap(column);
+     if(slot.state.moving)activeSlots.add(slot);else activeSlots.delete(slot);
+     sameAttribute(slot.fixed,'visibility','hidden');
     }else{
-     slot.wheel=null;slot.tape.setAttribute('visibility','hidden');
-     slot.fixed.setAttribute('visibility',character===' '?'hidden':'visible');
-     if(character!==' ')slot.fixed.setAttribute('href','#'+glyphId(character,part.variant));
+     activeSlots.delete(slot);
+     slot.wheel=null;slot.state=null;slot.paintedState=null;slot.lastVisibility='hidden';sameAttribute(slot.tape,'visibility','hidden');
+     sameAttribute(slot.fixed,'visibility',character===' '?'hidden':'visible');
+     if(character!==' ')sameAttribute(slot.fixed,'href','#'+glyphId(character,part.variant));
     }
    });
   }
+  dirtyReadings.clear();
  }
- const isMoving=()=>[...mounted.values()].some(p=>p.slots.some(s=>s.wheel?.snapshot().moving));
- function paint(){if(!layer)return;
-  for(const part of mounted.values()){
-   const moving=part.slots.some(s=>s.wheel?.snapshot().moving);
-   if(!part.dirty&&!moving&&part.group.dataset.motion==='REST')continue;
+ // The wheel's step/setColumn/snap already returns its exact snapshot.
+ // Reuse it instead of allocating/reading the same state three more times.
+ function sameAttribute(node,name,value){
+  if(node.getAttribute(name)!==value)node.setAttribute(name,value);
+ }
+ function sameData(node,name,value){
+  if(node.dataset[name]!==value)node.dataset[name]=value;
+ }
+ function isMoving(){return activeSlots.size>0;}
+ function paint(){if(!layer)return false;
+  // Only wheel owners with a new sample or a new animation phase have
+  // any presentation work. The selector and every SVG glyph stay intact.
+  for(const part of dirtyParts){
    let direction='REST';
-   part.slots.forEach(slot=>{
-    if(!slot.wheel)return;
-    const state=slot.wheel.snapshot(),base=Math.floor(state.phase),fraction=state.phase-base;
-    slot.tape.setAttribute('visibility',slot.character===' '&&!state.moving?'hidden':'visible');
-    slot.clip.dataset.drumPhase=state.phase.toFixed(4);
-    slot.clip.dataset.drumDirection=state.direction;
+   for(const slot of part.slots){
+    if(!slot.wheel)continue;
+    const state=slot.state;
     if(state.moving)direction=state.direction;
+    // A settled wheel does not repaint just because its neighbouring digit
+    // moves. Cache exact state identity and character, never a pixel-rounded
+    // phase, so the first return to motion is rendered on the same frame.
+    if(slot.paintedState===state&&slot.paintedCharacter===slot.character)continue;
+    slot.paintedState=state;slot.paintedCharacter=slot.character;
+    const base=Math.floor(state.phase),fraction=state.phase-base;
+    const visible=slot.character===' '&&!state.moving?'hidden':'visible';
+    if(slot.lastVisibility!==visible){slot.tape.setAttribute('visibility',visible);slot.lastVisibility=visible;}
+    const phaseText=state.phase.toFixed(4);
+    if(slot.lastPhaseText!==phaseText){slot.clip.dataset.drumPhase=phaseText;slot.lastPhaseText=phaseText;}
+    if(slot.lastDirection!==state.direction){slot.clip.dataset.drumDirection=state.direction;slot.lastDirection=state.direction;}
     if(slot.base!==base){
+     const digit=((base%10)+10)%10;
      slot.base=base;
-     slot.glyphs.forEach((node,i)=>node.setAttribute('href','#'+glyphId(String(((base+i-2)%10+10)%10),part.variant)));
+     if(slot.lastGlyphDigit!==digit){
+      slot.lastGlyphDigit=digit;
+      slot.glyphs.forEach((node,i)=>node.setAttribute('href','#'+glyphId(String(((digit+i-2)%10+10)%10),part.variant)));
+     }
     }
     const offset=(fraction*font.style.drumStride).toFixed(4);
     if(slot.offset!==offset){slot.offset=offset;slot.tape.setAttribute('transform','translate(0 '+offset+')');}
-   });
-   part.group.dataset.motion=direction;part.dirty=false;
+   }
+   if(part.lastDirection!==direction){part.group.dataset.motion=direction;part.lastDirection=direction;}part.dirty=false;
   }
+  dirtyParts.clear();
+  return activeSlots.size>0;
  }
- function schedule(){if(raf&&ticket===null&&isMoving())ticket=raf(frame);}
+ function schedule(moving=isMoving()){if(raf&&ticket===null&&moving)ticket=raf(frame);}
  function frame(now){
   ticket=null;const seconds=lastFrame===null?1/60:Math.min(.05,Math.max(0,(now-lastFrame)/1000));lastFrame=now;
-  for(const part of mounted.values())for(const slot of part.slots)slot.wheel?.step(seconds);
-  paint();if(isMoving())schedule();else lastFrame=null;
+  for(const slot of activeSlots){
+   slot.state=slot.wheel.step(seconds);
+   dirtyParts.add(slot.part);
+   if(!slot.state.moving)activeSlots.delete(slot);
+  }
+  if(paint())schedule(true);else lastFrame=null;
  }
- function refresh(){mount();syncTargets();paint();schedule();}
+ function refresh(){if(!mount()){syncTargets();schedule(paint());}}
  function write(spec,value,source,snap=false){
-  values.set(spec.id,{value:Number.isFinite(value)?value:null,source,snap});
+  const next=Number.isFinite(value)?value:null,prior=values.get(spec.id);
+  if(prior?.value===next&&prior.source===source&&prior.snap===snap)return;
+  values.set(spec.id,{value:next,source,snap});dirtyReadings.add(spec.id);
  }
  function observeECU(live){
   // The installed FCOM/MRG/LAN feed/fault backend is authoritative after load.
@@ -301,7 +350,7 @@ try{
   setBatchReadings(records,source='ENGINE_INDICATION_SYNC_V1'){
    if(!Array.isArray(records))throw Error('Numerical display batch required');
    for(const row of records){
-    const spec=specs.find(s=>s.engine===row.engine&&s.signal===row.signal);
+    const spec=specById.get(row.engine+'/'+row.signal);
     if(!spec)throw Error('Unknown numerical engine field '+row.engine+'/'+row.signal);
     if(source==='ENGINE_INDICATION_SYNC_V1'||source==='ENGINE_INDICATION_BACKEND_V2'){
      backendOwned.add(spec.id);ecuOwned.add(spec.id);
@@ -314,7 +363,7 @@ try{
   setConventionalPowerLoss,
    getConventionalPowerLoss:(engine,signal)=>conventionalPowerLoss.has(signal+'_'+engine.slice(-1)),
    setReading(engine,signal,value,source='EXPLICIT_TRAINER_OR_SOURCE',opts={}){
-   const spec=specs.find(s=>s.engine===engine&&s.signal===signal);if(!spec)throw Error('Unknown EIS numeric field');
+   const spec=specById.get(engine+'/'+signal);if(!spec)throw Error('Unknown EIS numeric field');
    if(source==='ENGINE_INDICATION_BACKEND_V2'||source==='ENGINE_INDICATION_SYNC_V1'){
     backendOwned.add(spec.id);ecuOwned.add(spec.id);
    }
@@ -358,11 +407,13 @@ try{
  const wheelController=window.B737WheelPanModelV1?.createController(vp,{ease:1});
  const panGuard=window.B737PanStabilityV1;
  let galleryMounted=false,viewRefreshTimer=0;
+ let cameraEngaged=false,cameraQuietTimer=0;
  let lastViewportWidth=vp.clientWidth,lastViewportHeight=vp.clientHeight;
  function scheduleViewRefresh(){
-  if(viewRefreshTimer)return;
+  if(cameraEngaged||cameraQuietTimer||viewRefreshTimer)return;
   viewRefreshTimer=setTimeout(()=>{
    viewRefreshTimer=0;
+   if(cameraEngaged||cameraQuietTimer)return;
    window.B737ImageLoader?.refresh();
    window.dispatchEvent(new CustomEvent('b737:performance-view'));
   },80);
@@ -397,7 +448,7 @@ try{
   const region=document.createElement('section'),overheadFrame=document.createElement('iframe');
   overheadFrame.id='overheadFrame';
   overheadFrame.title='Interactive Overhead LGT-0003';
-  overheadFrame.src=layout.embeddedUrl+'&photoInput=PHOTO-INPUT-0001&camera=0006&ledev=LEDEV-0006&lelogic=LEDEV-STAGED-V1&aspObs=ASP-OBS-CENTER-0005-FACE&pmc=PMC-GLASS-0004';
+  overheadFrame.src=layout.embeddedUrl+'&photoInput=PHOTO-INPUT-0001&camera=0006&ledev=LEDEV-0006&lelogic=LEDEV-STAGED-V1&aspObs=ASP-OBS-CENTER-0005-FACE&pmc=PMC-GLASS-0004&blueLamp=20261229R5';
   region.append(overheadFrame);
   return region;
  }
@@ -544,8 +595,9 @@ try{
   const profiler=window.B737InteractionProfilerV1,trace=window.B737BootTrace;
   const started=profiler||trace?performance.now():0;
   const next=model.clamp(value,.04,2);
-  const after={x:Math.max(0,(vp.clientWidth-assembly.canvas.width*next)/2),
-   y:Math.max(0,(vp.clientHeight-assembly.canvas.height*next)/2)};
+  const width=vp.clientWidth,height=vp.clientHeight;
+  const after={x:Math.max(0,(width-assembly.canvas.width*next)/2),
+   y:Math.max(0,(height-assembly.canvas.height*next)/2)};
   let z;
   if(gestureSource){
    // The source point was captured when both fingers touched the glass.
@@ -561,12 +613,15 @@ try{
   const geometryEnd=trace?performance.now():undefined;
   zoom=z.zoom;
   window.B737ImageLoader.setCockpitZoom(zoom);
-  scene.style.left=after.x+'px';scene.style.top=after.y+'px';
-  scene.style.transform='scale('+zoom+')';
-  sizer.style.width=Math.ceil(assembly.canvas.width*zoom)+'px';
-  sizer.style.height=Math.ceil(assembly.canvas.height*zoom)+'px';
+  const leftStyle=after.x+'px',topStyle=after.y+'px',scaleStyle='scale('+zoom+')';
+  const widthStyle=Math.ceil(assembly.canvas.width*zoom)+'px',heightStyle=Math.ceil(assembly.canvas.height*zoom)+'px';
+  if(scene.style.left!==leftStyle)scene.style.left=leftStyle;
+  if(scene.style.top!==topStyle)scene.style.top=topStyle;
+  if(scene.style.transform!==scaleStyle)scene.style.transform=scaleStyle;
+  if(sizer.style.width!==widthStyle)sizer.style.width=widthStyle;
+  if(sizer.style.height!==heightStyle)sizer.style.height=heightStyle;
   vp.scrollTo(z.left,z.top);
-  if(!gestureSource)commitZoomPresentation();
+  commitZoomPresentation();
   trace?.zoom(gestureSource?.kind|| (gestureSource?'pinch-commit':'zoom-commit'),started,zoom,geometryEnd,inputTime);
   if(profiler)profiler.markWork(gestureSource?'ZOOM pinch geometry and scroll':'ZOOM single-step geometry and scroll',performance.now()-started);
  }
@@ -587,8 +642,16 @@ try{
   if(!wheelZoom)return;
   const pending=wheelZoom;
   if(!pending.anchor)captureWheelAnchor(pending);
-  applyZoom(pending.next,0,0,pending.anchor.x,pending.anchor.y,pending.anchor,pending.inputTime);
-  commitZoomPresentation();
+  // A commit is not a cancellation: consuming the transaction first avoids
+  // resetting the full-scene transform and clipping before the final scale.
+  cancelAnimationFrame(wheelZoomFrame);clearTimeout(wheelZoomSettle);
+  wheelZoom=null;wheelZoomFrame=0;wheelZoomSettle=0;
+  try{
+   applyZoom(pending.next,0,0,pending.anchor.x,pending.anchor.y,pending.anchor,pending.inputTime);
+  }finally{
+   window.B737ImageLoader.setZoomPreview(false);
+   settleTouchCamera();
+  }
  }
  function captureWheelAnchor(pending){
   const v=vp.getBoundingClientRect(),r=pending.frame?.getBoundingClientRect();
@@ -610,7 +673,9 @@ try{
   paintTouchCamera(pending.anchor,scale,touchPosition(pending.anchor,scale,sourceX*scale-x,sourceY*scale-y));
   trace?.zoom('wheel-preview',start,scale,undefined,pending.inputTime);
  }
+ const fixedFoLab=window.parent===window&&document.documentElement.dataset.unifiedCduLab==='fo';
  function queueWheelZoom(delta,x,y,inputTime,child=null,deltaMode=0){
+  if(fixedFoLab)return;
   if(!assembly||drag||!Number.isFinite(delta)||!delta||![x,y].every(Number.isFinite))return;
   const previous=wheelZoom?.next??zoom;
   // Preserve the familiar 12% zoom per 120px mouse notch, but do not
@@ -637,7 +702,7 @@ try{
  // TOUCH-CAMERA-0001: paint only a transform while fingers are moving.
  // Read viewport geometry once. The preview and committed camera use the
  // same bounds so lifting a finger at a canvas edge cannot snap the view.
- function touchCamera(){
+ function touchCamera(nativePan=false){
   if(!assembly)return null;
   finishWheelZoom();
   wheelController?.cancel();
@@ -646,7 +711,7 @@ try{
   const left=vp.scrollLeft,top=vp.scrollTop;
   const offsetX=parseFloat(scene.style.left)||0,offsetY=parseFloat(scene.style.top)||0;
   const width=vp.clientWidth,height=vp.clientHeight;
-  beginCameraPreview();
+  beginCameraPreview(nativePan);
   return {zoom,left,top,offsetX,offsetY,width,height};
  }
  function touchPosition(start,scale,targetX,targetY){
@@ -658,11 +723,11 @@ try{
    top:model.clamp(targetY+offsetY,0,Math.max(0,Math.ceil(h)-start.height))
   };
  }
- let cameraLayerTimer=0;
+ const CAMERA_QUIET_MS=750;
  let overflowBeforePreview=null;
- // The 4400×8100 cockpit must not receive an unconditional touch compositor
- // hint: large surfaces can flash black on Android. A bounded pinch may use
- // the SVG-layout-stable projective matrix; larger surfaces keep the 2D path.
+ // Promoting a 4400×8100 cockpit on touch-first devices can invalidate
+ // the whole surface while Android reallocates tiles. Keep the preview 2D
+ // there, without changing its anchor or scroll geometry.
  const touchFirstCamera=window.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches===true;
  // Keep the small, frequently painted instrument faces out of the phone's
  // full-panel scrolling tile. The same instrument elements, sizing, stacking
@@ -677,10 +742,14 @@ try{
   document.head.append(style);
  }
 
- function beginCameraPreview(){
-  // The full-scene compositor hint remains desktop-only.
-  clearTimeout(cameraLayerTimer);
-  if(!touchFirstCamera&&scene.style.willChange!=='transform')scene.style.willChange='transform';
+ function beginCameraPreview(nativePan=false){
+  // The browser's scroll compositor owns fixed-scale pan; never promote
+  // the entire instrument mosaic just to change its visible coordinates.
+  cameraEngaged=true;
+  clearTimeout(cameraQuietTimer);cameraQuietTimer=0;
+  clearTimeout(viewRefreshTimer);viewRefreshTimer=0;
+  window.B737ImageLoader.setTouchCameraActive?.(true);
+  if(nativePan)return;
   // The committed sizer already covers the visible viewport at its fixed
   // scroll position. Clip to that box during preview so transformed children
   // cannot continually resize the native scroller or its scrollbar range.
@@ -688,7 +757,6 @@ try{
    overflowBeforePreview=sizer.style.overflow;
    sizer.style.overflow='clip';
   }
-  window.B737ImageLoader.setTouchCameraActive?.(true);
  }
  // Keep the 2D scale seen by SVG text layout constant during zoom. In
  // homogeneous coordinates the browser divides x and y by w = zoom/scale,
@@ -697,25 +765,21 @@ try{
  // native scroll on release.
  const projectedZoom=!!window.DOMMatrixReadOnly&&
   window.CSS?.supports?.('transform','matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,2)');
- // Only two-finger pinch on touch may select the projective path, and only
- // while the physical raster is bounded. Once a gesture exceeds that budget,
- // keep the 2D fallback for the rest of the gesture: no repeated layer churn.
- function boundedTouchPinch(start,scale){
-  if(!touchFirstCamera)return true;
-  if(start.projectedTouchRejected||!Number.isFinite(start.distance)||!Number.isFinite(scale))return false;
-  const dpr=window.devicePixelRatio||1;
-  const rasterScale=Math.max(start.zoom,scale)*dpr;
-  const width=assembly.canvas.width*rasterScale,height=assembly.canvas.height*rasterScale;
-  const safe=width<=5120&&height<=5120&&width*height<=12.5e6;
-  if(!safe)start.projectedTouchRejected=true;
-  return safe;
+ function boundedPreview(start,scale){
+  // Bound actual raster size, not CSS viewport size. Once too large, stay
+  // in the 2D path for this gesture; no mid-gesture promote/demote loop.
+  if(start.rasterRejected)return false;
+  const dpr=window.devicePixelRatio||1,raster=Math.max(zoom,scale)*dpr;
+  const w=assembly.canvas.width*raster,h=assembly.canvas.height*raster;
+  if(w>5120||h>5120||w*h>12.5e6){start.rasterRejected=true;return false;}
+  return true;
  }
  function paintTouchCamera(start,scale,pos){
   const dx=start.left-pos.left+pos.offsetX-start.offsetX;
   const dy=start.top-pos.top+pos.offsetY-start.offsetY;
-  const shift=touchFirstCamera?'translate('+dx+'px,'+dy+'px)':
-    'translate3d('+dx+'px,'+dy+'px,0)';
-  const transform=projectedZoom&&scale!==zoom&&boundedTouchPinch(start,scale)?
+  const bounded=projectedZoom&&boundedPreview(start,scale);
+  const shift=bounded?'translate3d('+dx+'px,'+dy+'px,0)':'translate('+dx+'px,'+dy+'px)';
+  const transform=bounded&&scale!==zoom?
    shift+' matrix3d('+zoom+',0,0,0,0,'+zoom+',0,0,0,0,1,0,0,0,0,'+(zoom/scale)+')':
    shift+' scale('+scale+')';
   if(start.transform!==transform)scene.style.transform=start.transform=transform;
@@ -725,21 +789,42 @@ try{
    sizer.style.overflow=overflowBeforePreview;
    overflowBeforePreview=null;
   }
-  clearTimeout(cameraLayerTimer);
-  if(!touchFirstCamera)cameraLayerTimer=setTimeout(()=>{scene.style.willChange='';},220);
-  window.B737ImageLoader.setTouchCameraActive?.(false);
-  scheduleViewRefresh();
+  cameraEngaged=false;
+  clearTimeout(cameraQuietTimer);
+  // Texture scans/decodes after zoom used to race the next pan and each
+  // frame's loader. Retain existing sharp images through a quiet window.
+  // Continuous gestures cancel this timer; the last gesture releases it.
+  cameraQuietTimer=setTimeout(()=>{
+   cameraQuietTimer=0;
+   if(cameraEngaged)return;
+   window.B737ImageLoader.setTouchCameraActive?.(false);
+   // Coalesce the mandatory final camera notification with release of the
+   // image loader; its pending timer handles the same visibility pass.
+   window.B737ImageLoader?.refresh();
+   window.dispatchEvent(new CustomEvent('b737:performance-view'));
+  },CAMERA_QUIET_MS);
  }
  window.B737UnifiedPinchAdapterV1=Object.freeze({
-  beginPan:touchCamera,
+  beginPan(){
+   const start=touchCamera(true);
+   if(!start)return start;
+   const w=assembly.canvas.width*start.zoom,h=assembly.canvas.height*start.zoom;
+   start.panOffsetX=Math.max(0,(start.width-w)/2);
+   start.panOffsetY=Math.max(0,(start.height-h)/2);
+   start.panMaxX=Math.max(0,Math.ceil(w)-start.width);
+   start.panMaxY=Math.max(0,Math.ceil(h)-start.height);
+   return start;
+  },
   movePan(start,dx,dy){
    if(!start||![dx,dy].every(Number.isFinite))return;
-   const pos=touchPosition(start,start.zoom,start.left-start.offsetX-dx,start.top-start.offsetY-dy);
+   const left=model.clamp(start.left-start.offsetX-dx+start.panOffsetX,0,start.panMaxX);
+   const top=model.clamp(start.top-start.offsetY-dy+start.panOffsetY,0,start.panMaxY);
+   const pos={left,top,offsetX:start.panOffsetX,offsetY:start.panOffsetY};
    // The touch router already batches packets per frame. Use the native
    // scroll surface on touch-first screens, without moving the entire SVG
    // scene or promoting it to an oversized compositor layer. Deltas stay
    // relative to the original finger position, even across iframe edges.
-   if(touchFirstCamera&&typeof vp.scrollTo==='function'){
+   if(typeof vp.scrollTo==='function'){
     const previous=start.pos||start;
     if(pos.left!==previous.left||pos.top!==previous.top)vp.scrollTo(pos.left,pos.top);
     start.nativePan=true;
@@ -774,13 +859,12 @@ try{
   end(start){
    if(start&&Number.isFinite(start.latestZoom)){
     applyZoom(start.latestZoom,0,0,start.latestX,start.latestY,start);
-    commitZoomPresentation();
    }
    settleTouchCamera();
   }
  });
  function focus(id){wheelController?.cancel();focused=id;const r=model.target(assembly,id);if(!r)return;const scale=model.fit(r,vp.clientWidth,vp.clientHeight);applyZoom(scale,0,0,0,0);vp.scrollLeft=Math.max(0,(r.x+r.w/2)*zoom-vp.clientWidth/2);vp.scrollTop=Math.max(0,r.y*zoom-38);for(const b of document.querySelectorAll('[data-focus]'))b.classList.toggle('active',b.dataset.focus===id);const labels={all:'Full Cockpit',overhead:'Interactive Overhead',main:'Main Panel',pedestal:'Pedestal','cdu-captain':'Captain CDU','cdu-first-officer':'First Officer CDU','cdu-both':'Captain and First Officer CDUs'};byId('viewLabel').textContent=labels[id];byId('selectionTitle').textContent=r.label||'ALL COCKPIT';byId('selectionDescription').textContent=id.startsWith('cdu-')?'Approved 70-key CDU; independent display with shared FMC data':id==='overhead'?'110 interactive lamps and controls from approved artwork':id==='pedestal'?'Original Throttle Quadrant, Fire Panel and radios arranged independently without overlap':'Original source photos assembled with preserved aspect ratios';byId('selectionSize').textContent='';byId('originalLink').hidden=true;}
- function panWheel(payload){if(drag)return false;finishWheelZoom();return wheelController?wheelController.pan(payload):window.B737WheelPanModelV1?.pan(vp,payload)===true;}
+ function panWheel(payload){if(fixedFoLab)return false;if(drag)return false;finishWheelZoom();return wheelController?wheelController.pan(payload):window.B737WheelPanModelV1?.pan(vp,payload)===true;}
  function command(action,extra={}){if(ready)frame.contentWindow.postMessage({type:'b737:cockpit-command',action,...extra},location.origin);}
  // Environment sensor values are supplied by ISN or an external simulator adapter.
  // Only the selected PRECHECK source updates the OH20 temperature pointer.
@@ -804,7 +888,7 @@ try{
   }
   if(d.kind==='selected-light'){byId('lampSelect').value=d.id;renderLights();}
   if(d.kind==='wheel-pan'){panWheel(d);return;}
-  if(d.kind==='pan-start'&&Number.isFinite(d.screenX)&&Number.isFinite(d.screenY)){
+  if(!fixedFoLab&&d.kind==='pan-start'&&Number.isFinite(d.screenX)&&Number.isFinite(d.screenY)){
    finishWheelZoom();wheelController?.cancel();endParentDrag();
    endIframeDrag();
    drag={lastX:d.screenX,lastY:d.screenY,source:'iframe',camera:null};dragged=false;
@@ -835,7 +919,7 @@ try{
   if(c)c.child.contentWindow.postMessage({type:'b737:unified-cdu-command',seat:c.item.seat,action:'reset-fmc'},location.origin);
  };
  for(const b of document.querySelectorAll('[data-focus]'))b.onclick=()=>focus(b.dataset.focus);
- byId('fit').onclick=()=>focus(focused);byId('zoomIn').onclick=()=>applyZoom(zoom*1.25);byId('zoomOut').onclick=()=>applyZoom(zoom/1.25);byId('native').onclick=()=>applyZoom(1);
+ byId('fit').onclick=()=>focus(focused);byId('zoomIn').onclick=()=>{if(!fixedFoLab)applyZoom(zoom*1.25);};byId('zoomOut').onclick=()=>{if(!fixedFoLab)applyZoom(zoom/1.25);};byId('native').onclick=()=>{if(!fixedFoLab)applyZoom(1);};
  byId('panMode').onclick=e=>{const active=!scene.classList.contains('pan-mode');scene.classList.toggle('pan-mode',active);e.currentTarget.setAttribute('aria-pressed',String(active));};
  byId('reference').onclick=e=>{window.B737ImageLoader.refresh();const active=!scene.classList.contains('reference-mode');scene.classList.toggle('reference-mode',active);e.currentTarget.setAttribute('aria-pressed',String(active));};
  byId('galleryOpen').onclick=()=>{mountGallery();byId('galleryDialog').showModal();window.B737ImageLoader.refresh();};byId('galleryClose').onclick=()=>byId('galleryDialog').close();
@@ -843,6 +927,7 @@ try{
  byId('lampSelect').onchange=renderLights;byId('lampFault').onchange=e=>command('fault',{id:byId('lampSelect').value,active:e.target.checked});byId('resetScenario').onclick=()=>command('reset-scenario');byId('resetControls').onclick=()=>command('reset-controls');
  vp.addEventListener('wheel',e=>{
   if(e.defaultPrevented)return;
+  if(fixedFoLab){if((e.ctrlKey||e.metaKey)&&e.cancelable)e.preventDefault();return;}
   if(e.ctrlKey||e.metaKey){
    if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
    e.preventDefault();queueWheelZoom(e.deltaY,e.clientX,e.clientY,e.timeStamp,null,e.deltaMode);return;
@@ -861,12 +946,15 @@ try{
   const origin={left,top,offsetX:parseFloat(scene.style.left)||0,offsetY:parseFloat(scene.style.top)||0};
   d.camera={left,top,origin,clientWidth:width,clientHeight:height,
    maxX:Math.max(0,vp.scrollWidth-width),maxY:Math.max(0,vp.scrollHeight-height)};
-  beginCameraPreview();
+  beginCameraPreview(true);
  }
  function paintDesktopPan(){
   panPaintFrame=0;
   const c=drag?.camera;
-  if(c)paintTouchCamera(c.origin,zoom,{left:c.left,top:c.top,offsetX:c.origin.offsetX,offsetY:c.origin.offsetY});
+  if(c&&(c.paintedLeft!==c.left||c.paintedTop!==c.top)){
+   vp.scrollTo(c.left,c.top);
+   c.paintedLeft=c.left;c.paintedTop=c.top;
+  }
  }
  function queueDesktopPan(x,y){
   if(!drag||![x,y].every(Number.isFinite))return;
@@ -888,8 +976,7 @@ try{
   panPaintFrame=0;
   const c=drag?.camera;
   if(c){
-   scene.style.transform='scale('+zoom+')';
-   if(c.left!==c.origin.left||c.top!==c.origin.top)vp.scrollTo(c.left,c.top);
+   if(c.paintedLeft!==c.left||c.paintedTop!==c.top)vp.scrollTo(c.left,c.top);
    settleTouchCamera();
   }
   drag=null;
@@ -907,6 +994,7 @@ try{
   dragged=false;
  }
  vp.addEventListener('pointerdown',e=>{
+  if(fixedFoLab)return;
   if(e.pointerType!=='mouse'||e.button!==0||e.target.closest?.(panControlSelector)&&!e.target.closest?.('[data-efb-home="true"]'))return;
   finishWheelZoom();wheelController?.cancel();endParentDrag();endIframeDrag();
   drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,
@@ -937,7 +1025,7 @@ try{
  let resizeTimer;window.addEventListener('resize',()=>{
   clearTimeout(resizeTimer);
   resizeTimer=setTimeout(()=>{
-   if(!assembly)return;
+   if(!assembly||fixedFoLab)return;
    endParentDrag();
    endIframeDrag();
    // Preserve the same source pixel under the viewport center. Using the

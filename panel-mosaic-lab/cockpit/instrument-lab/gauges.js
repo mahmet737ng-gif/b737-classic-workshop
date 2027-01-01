@@ -212,8 +212,17 @@
         setVisible(all,visible);
         if(!visible||!Number.isFinite(value)||value===lastValue)return;
         lastValue=value;
+        const nearest=twentyFt?altitudeText(value):value;
+        const wheelValue=twentyFt&&Math.abs(value-nearest)<1e-6?nearest:value;
         const frames=twentyFt?
-         roller.framesTwenty(Math.max(0,value),digits):roller.frames(Math.max(0,value),digits);
+         roller.framesTwenty(Math.max(0,wheelValue),digits):roller.frames(Math.max(0,wheelValue),digits);
+        // IAS: higher digits remain at their current integer until the
+        // exact carry. Hold the 9 in the units wheel until that same
+        // boundary, so a mixed number (099 -> 199/090) can never appear.
+        if(kind==='airspeed'){
+          const whole=Math.floor(Math.max(0,wheelValue));
+          frames.forEach((f,i)=>{if(i<digits-1||whole%10===9)f.fraction=0;});
+        }
         frames.forEach((f,i)=>{
           const t=tracks[i];
           // Increasing altitude/IAS moves the printed digit strip DOWN.
@@ -331,9 +340,12 @@
         }
         motion = s => {
           const altitude=indicatedAltitude(s.altitude,s.qnh);
-          const small=altitude>=0&&altitude<10000;
           const digits=Math.abs(altitude);
-          const useFive=digits>=10000;
+          // The counter's 20-ft wheel already rolls into 10000 during
+          // the last graduation. Select its five-digit window using the
+          // nearest indicated graduation, not the raw fractional altitude.
+          const useFive=altitudeText(digits)>=10000;
+          const small=altitude>=0&&!useFive;
           alt4.set(Math.min(digits,9999.999),!s.altFlag&&!useFive);
           alt5.set(Math.min(digits,99999.999),!s.altFlag&&useFive);
           setVisible(caution,s.altFlag);
@@ -500,9 +512,11 @@
         if(options.onChange) knob('baro-knob','Standby BARO',baroTurn('standbyQnh'));
         update=s=>{
           const altitude=indicatedAltitude(s.standbyAltitude,s.standbyQnh);
-          alt4.set(Math.abs(altitude),Math.abs(altitude)<10000);
-          alt5.set(Math.abs(altitude),Math.abs(altitude)>=10000);
-          setVisible(sprite['alt-stripes'],altitude>=0&&altitude<10000);
+          const digits=Math.abs(altitude);
+          const useFive=altitudeText(digits)>=10000;
+          alt4.set(digits,!useFive);
+          alt5.set(digits,useFive);
+          setVisible(sprite['alt-stripes'],altitude>=0&&!useFive);
           baro(qnh,s.standbyQnh);
           rotate('needle',altitude*0.36);
           rotate('baro-knob',(s.standbyQnh-1013)*6,162,915);

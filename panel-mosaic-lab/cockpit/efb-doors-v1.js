@@ -98,7 +98,6 @@
  }
  function gate(interlocks){
   if(interlocks?.onGround!==true)return 'GROUND ONLY';
-  if(interlocks?.parkingBrakeEngaged!==true)return 'PARKING BRAKE REQUIRED';
   if(!Number.isFinite(interlocks?.differentialPsid))return 'CABIN PRESSURE UNKNOWN';
   // This equalization tolerance is the existing Unified trainer pressure
   // rebase tolerance, NOT a new FCOM door-opening pressure limit.
@@ -112,8 +111,8 @@
   function publish(){const data=snapshot();for(const f of subscribers)f(data);}
   function setDoor(id,open){
    if(!ids.includes(id)||typeof open!=='boolean')return {accepted:false,reason:'INVALID DOOR COMMAND'};
-   const reason=gate(readInterlocks());if(reason)return {accepted:false,reason};
    if(doors[id]===open)return {accepted:true,changed:false,state:snapshot()};
+   const reason=gate(readInterlocks());if(reason)return {accepted:false,reason};
    if(jammed.has(id))return {accepted:false,reason:'DOOR LATCH JAMMED'};
    const next={...doors,[id]:open};
    // Do not change the aircraft if its actual annunciator owner cannot accept
@@ -148,8 +147,7 @@
    const pressure=win.B737PressurizationIntegration;
    differentialPsid=pressure?.read?.(pressure.getSelected?.())?.physical?.differentialPsid??null;
   }catch{}
-  const parkingBrakeEngaged=win.B737UnifiedParkingBrakeV1?.getState?.()?.engaged===true;
-  return {onGround,parkingBrakeEngaged,differentialPsid,nativeReady:typeof nativeOwner(win)?.setAuthoritativeDoors==='function'};
+  return {onGround,differentialPsid,nativeReady:typeof nativeOwner(win)?.setAuthoritativeDoors==='function'};
  }
  function install(win){
   if(win.B737EfbDoorsV1)return win.B737EfbDoorsV1;
@@ -207,7 +205,7 @@
    if(e.origin===win.location.origin&&e.source===doc.getElementById('overheadFrame')?.contentWindow&&e.data?.type==='b737:cockpit-overhead'&&e.data.kind==='ready'){lastOwner=null;queue();}
   });
   const changed=()=>{const state=shared.snapshot(),g=state.blocked;if(g!==lastGate||lastOwner!==nativeOwner(win)||[...mounted].some(ui=>ui.planModel!==aircraftModel(win))){lastGate=g;queue();}};
-  for(const name of ['b737:flight-scenario-state','b737:flight-scenario-stopped','b737:pressurization-state','b737:cockpit-mounted','b737:aircraft-profile-change','b737:parking-brake-state'])win.addEventListener(name,changed);
+  for(const name of ['b737:flight-scenario-state','b737:flight-scenario-stopped','b737:pressurization-state','b737:cockpit-mounted','b737:aircraft-profile-change'])win.addEventListener(name,changed);
   const api=Object.freeze({mount,snapshot:shared.snapshot,setDoor:shared.setDoor});win.B737EfbDoorsV1=api;
   for(const slot of doc.querySelectorAll('.efb-doors-slot'))mount(slot);
   return api;

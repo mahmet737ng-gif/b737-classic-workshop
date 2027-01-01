@@ -121,13 +121,14 @@ try{
  const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
  function create(){
   let revision=0,activeRevision=0,connected=false,origin='',destination='',activeContext=null;
+  const crewFollower=()=>globalThis.B737CrewAuthorityV1?.isFollower()===true;
   const empty=()=>({selections:{},geometries:{},runways:{}}),listeners=new Set();
   let active=empty(),mod=null;
   const working=()=>mod??active;
   const startMod=()=>mod??(mod=copy(active));
   const snapshot=()=>copy({version:VERSION,revision,connected,origin,destination,cycle:CYCLE,
    sourceOnly:true,fmcExecutable:false,activeRevision,activeContext,active,modified:mod,...working()});
-  function execute(){if(!mod){if(!activeContext){activeContext={origin,destination};activeRevision++;return publish();}return snapshot();}if(mod.directTo&&mod.directTo.serial!==active?.directTo?.serial){
+  function execute(){if(crewFollower())return snapshot();if(!mod){if(!activeContext){activeContext={origin,destination};activeRevision++;return publish();}return snapshot();}if(mod.directTo&&mod.directTo.serial!==active?.directTo?.serial){
     const flight=globalThis.B737UnifiedFlightScenarioV1;
     const frame=flight?.getDiagnostics?.()?.active===true?flight.getState?.():null;
     const track=frame?.trueTrackDeg??frame?.trueHeadingDeg;
@@ -135,12 +136,12 @@ try{
        Number.isFinite(frame.lon)&&Math.abs(frame.lon)<=180&&Number.isFinite(track)&&Number.isFinite(frame.gsKt))
      mod.directTo={...mod.directTo,executedFrom:{lat:frame.lat,lon:frame.lon,trueTrackDeg:track,gsKt:frame.gsKt}};
    }active=mod;mod=null;activeContext={origin,destination};activeRevision++;return publish();}
-  function erase(){if(!mod)return snapshot();mod=null;if(activeContext){origin=activeContext.origin;destination=activeContext.destination;}return publish();}
+  function erase(){if(crewFollower())return snapshot();if(!mod)return snapshot();mod=null;if(activeContext){origin=activeContext.origin;destination=activeContext.destination;}return publish();}
   function publish(){revision++;const v=snapshot();for(const fn of [...listeners])try{fn(v)}catch(_){/* Observer isolation */}return v}
   function clearAll(){active=empty();mod=null;activeContext=null;activeRevision++;}
-  function setConnected(on){if(connected===(on===true))return snapshot();connected=on===true;if(!connected)clearAll();return publish()}
-  function resetContext({origin:a='',destination:b=''}={}){origin=String(a||'').trim().toUpperCase();destination=String(b||'').trim().toUpperCase();clearAll();return publish();}
-  function setContext({origin:a='',destination:b=''}={}){
+  function setConnected(on){if(crewFollower())return snapshot();if(connected===(on===true))return snapshot();connected=on===true;if(!connected)clearAll();return publish()}
+  function resetContext({origin:a='',destination:b=''}={}){if(crewFollower())return snapshot();origin=String(a||'').trim().toUpperCase();destination=String(b||'').trim().toUpperCase();clearAll();return publish();}
+  function setContext({origin:a='',destination:b=''}={}){if(crewFollower())return snapshot();
    a=String(a||'').toUpperCase().trim();b=String(b||'').toUpperCase().trim();
    if(a===origin&&b===destination)return snapshot();
    if(!activeContext){origin=a;destination=b;clearAll();return publish();}
@@ -170,7 +171,7 @@ try{
     fixes:[{ident:'RW'+runway,lon:threshold[0],lat:threshold[1]}],
     renderStyle:'DASHED_REFERENCE_CHORDS_ONLY'};
   }
-  function chooseRunway({airport,runway,airportRecord,role=airport===origin?'DEP':'ARR'}){
+  function chooseRunway({airport,runway,airportRecord,role=airport===origin?'DEP':'ARR'}){if(crewFollower())return snapshot();
    if(!connected)throw Error('NAV SOURCE DISCONNECTED');
    if(!isIcao(airport)||!isIdent(runway)||![origin,destination].includes(airport)||
       airportRecord?.icao!==airport||!Array.isArray(airportRecord.runways)||
@@ -185,7 +186,7 @@ try{
    }
    setRunway(bank,airport,role,runway,airportRecord);return publish();
   }
-  function select({airport,kind,ident,runway=null,transition=null,procedure,geometry,airportRecord}){
+  function select({airport,kind,ident,runway=null,transition=null,procedure,geometry,airportRecord}){if(crewFollower())return snapshot();
    if(!connected)throw Error('NAV SOURCE DISCONNECTED');
    if(!isIcao(airport)||!['SID','STAR','APP'].includes(kind)||!isIdent(ident)||!permitted(kind,airport))
     throw Error('NOT ON ROUTE');
@@ -244,11 +245,11 @@ try{
    }
    return publish();
   }
-  function clear(kind,airport){if(!connected)throw Error('NAV SOURCE DISCONNECTED');const key=kind+'@'+airport;
+  function clear(kind,airport){if(crewFollower())return snapshot();if(!connected)throw Error('NAV SOURCE DISCONNECTED');const key=kind+'@'+airport;
    if(!working().selections[key])return snapshot();const bank=startMod();
    delete bank.selections[key];delete bank.geometries[key];return publish();}
 
-  function clearEnrouteFrom(row){
+  function clearEnrouteFrom(row){if(crewFollower())return snapshot();
    if(!connected||!Number.isInteger(row)||row<1)return snapshot();
    const keys=Object.keys(working().geometries).filter(k=>/^RTE@\d+$/.test(k)&&Number(k.slice(4))>=row);
    if(!keys.length)return snapshot();const bank=startMod();
@@ -258,7 +259,7 @@ try{
    const keys=Object.keys(bank.geometries).filter(k=>/^RTE@\d+$/.test(k)&&Number(k.slice(4))>=row).sort((a,b)=>Number(b.slice(4))-Number(a.slice(4)));
    for(const k of keys){bank.geometries['RTE@'+(Number(k.slice(4))+1)]=bank.geometries[k];delete bank.geometries[k];}
   }
-  function shiftEnroute(row){
+  function shiftEnroute(row){if(crewFollower())return snapshot();
    if(!connected||!Number.isInteger(row)||row<1||row>250)throw Error('INVALID ROUTE ROW');
    shiftGeometry(startMod(),row);return publish();
   }
@@ -271,7 +272,7 @@ try{
    const g={kind:'RTE',ident:String(via),segments:[],fixes,program,renderStyle:'DASHED_REFERENCE_CHORDS_ONLY'};
    refreshEditedGeometry(g);return g;
   }
-  function stageEnroute(row,points,via='DIRECT',options={}){
+  function stageEnroute(row,points,via='DIRECT',options={}){if(crewFollower())return snapshot();
    if(!connected||!Number.isInteger(row)||row<1||!Array.isArray(points)||points.length<1||points.length>250||
     !points.every(p=>isIdent(p.ident)&&validPoint([p.lon,p.lat])&&!(p.lon===0&&p.lat===0)))throw Error('INVALID ENROUTE REFERENCE');
    const bank=startMod();
@@ -300,7 +301,7 @@ try{
 
   // Pilot waypoints change a known fixed leg only. No crossing a vector or
   // unresolved conditional boundary, and no changes to the AFDS command bus.
-  function insertPilotBefore(key,index,point,expectedPrevious,expectedNext,{downpathIndex=null,previous=null}={}){
+  function insertPilotBefore(key,index,point,expectedPrevious,expectedNext,{downpathIndex=null,previous=null}={}){if(crewFollower())return snapshot();
    if(!connected||!isIdent(point?.ident)||!validPoint([point.lon,point.lat])||(point.pilotType&&!['PBD','PBPB','ATW','LATLON'].includes(point.pilotType)))throw Error('INVALID ENTRY');
    const current=working().geometries[key],program=current?.program,legs=program?.input?.legs;
    if(program?.version!=='IRAN-ROUTE-PREVIEW-V2'||!Array.isArray(legs)||!Number.isInteger(index)||index<0||index>=legs.length||legs.length>=148)throw Error('INVALID LEG');
@@ -331,7 +332,7 @@ try{
    g.fixes=fixes;g.segments=segments;
   }
   // Close an explicit database discontinuity only between verified fixed legs.
-  function linkDiscontinuity(key,index,expectedPrevious,expectedNext,context={}){
+  function linkDiscontinuity(key,index,expectedPrevious,expectedNext,context={}){if(crewFollower())return snapshot();
    const g=working().geometries[key],raw=g?.program?.input?.legs;
    const type=l=>l?.Type??l?.type,id=l=>l?.Name??l?.ident;
    const fixed=l=>['Normal','Runway'].includes(type(l))&&validPoint([Number(l.Longitude??l.lon),Number(l.Latitude??l.lat)]);
@@ -344,13 +345,13 @@ try{
    legs.splice(index,1,...(before?[routeRaw(context.previous)]:[]),...(after?[routeRaw(context.next)]:[]));
    refreshEditedGeometry(edited);return publish();
   }
-  function stageDirectTo(point,{existing=false,resume=null}={}){
+  function stageDirectTo(point,{existing=false,resume=null}={}){if(crewFollower())return snapshot();
    if(!connected||!destination||!fixedRoutePoint(point)||resume&&!fixedRoutePoint(resume))throw Error('INVALID ENTRY');
    const mark=p=>p&&({ident:p.ident,lat:p.lat,lon:p.lon,ordinal:Number.isInteger(p.ordinal)&&p.ordinal>=0?p.ordinal:0});
    startMod().directTo={target:mark(point),existing:existing===true,resume:mark(resume),origin,destination,serial:revision+1};
    return publish();
   }
-  function linkDirectTo(){
+  function linkDirectTo(){if(crewFollower())return snapshot();
    const value=working().directTo;
    if(!value||value.existing||!value.resume)throw Error('INVALID ENTRY');
    startMod().directTo={...value,joined:true};return publish();
@@ -358,7 +359,24 @@ try{
   function fixedRoutePoint(p){return isIdent(p?.ident)&&validPoint([p.lon,p.lat])&&(p.lat!==0||p.lon!==0);}
   function subscribe(fn){if(typeof fn!=='function')throw Error('SUBSCRIBER_REQUIRED');
    listeners.add(fn);fn(snapshot());return ()=>listeners.delete(fn)}
-  return Object.freeze({snapshot,subscribe,setConnected,setContext,resetContext,select,chooseRunway,clear,execute,erase,stageEnroute,shiftEnroute,clearEnrouteFrom,insertPilotBefore,linkDiscontinuity,stageDirectTo,linkDirectTo});
+  function restoreRouteSnapshot(s){
+   if(!s||s.version!==VERSION||s.cycle!==CYCLE||s.sourceOnly!==true||s.fmcExecutable!==false||!Number.isSafeInteger(s.revision)||s.revision<0||!Number.isSafeInteger(s.activeRevision)||s.activeRevision<0||typeof s.connected!=='boolean'||![s.origin,s.destination].every(x=>x===''||isIcao(x)))return false;
+   const plain=v=>v&&typeof v==='object'&&!Array.isArray(v),bank=v=>plain(v)&&plain(v.selections)&&plain(v.geometries)&&plain(v.runways);
+   if(!bank(s.active)||s.modified!==null&&!bank(s.modified)||s.activeContext!==null&&(!plain(s.activeContext)||![s.activeContext.origin,s.activeContext.destination].every(x=>x===''||isIcao(x))))return false;
+   if(JSON.stringify(s).length>96000)return false;
+   revision=s.revision;activeRevision=s.activeRevision;connected=s.connected;origin=s.origin;destination=s.destination;activeContext=copy(s.activeContext);active=copy(s.active);mod=copy(s.modified);
+   const frame=snapshot();for(const fn of [...listeners])try{fn(frame)}catch(_){}return true;
+  }
+  function restoreCrewRoute(s){return crewFollower()&&restoreRouteSnapshot(s);}
+  // Local authenticated standalone Company Route preset only. The shared
+  // cockpit owner still accepts updates solely from its original host path.
+  function restoreCompanyRoute(s){
+   if(crewFollower()||typeof window==='undefined'||window.parent!==window||window.document.documentElement.dataset.unifiedCduLab!=='fo'||
+      new URLSearchParams(window.location.search).has('crewRoom')||/^#room=/.test(window.location.hash)||
+      window.B737UnifiedFlightScenarioV1?.getDiagnostics?.()?.paused!==true)return false;
+   return restoreRouteSnapshot(s);
+  }
+  return Object.freeze({snapshot,subscribe,setConnected,setContext,resetContext,select,chooseRunway,clear,execute,erase,stageEnroute,shiftEnroute,clearEnrouteFrom,insertPilotBefore,linkDiscontinuity,stageDirectTo,linkDirectTo,restoreCrewRoute,restoreCompanyRoute});
  }
  return Object.freeze({VERSION,CYCLE,create});
 });
@@ -371,13 +389,14 @@ try{
 /* One shared FMC dataset, with separate CDU display/input state. Unified only. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.B737CduSession=api;})(typeof window==='undefined'?globalThis:window,function(){
  'use strict';
- const keys=Object.freeze(['active','pending','stagedRoute','routeActivated','routeActivationArmed','routeRevision','navFixEvidence','activeNavFixEvidence','verifiedAirwayEntries','verifiedToEntries','activeVerifiedAirwayEntries','activeVerifiedToEntries','navdbActive','navdbPending','navdbStage','stage5Pending','stage5Committed','stage5AwaitingExec','stage6BasePlanId','stage6Selections','stage6PendingPlan','stage6AwaitingExec','fmcNavDataBanks','fixInfo','lastHoldExit','originResetRevision','softwareException','userNav','posShiftDraft','posShiftApplied']);
+ const keys=Object.freeze(['active','pending','stagedRoute','routeActivated','routeActivationArmed','routeRevision','navFixEvidence','activeNavFixEvidence','verifiedAirwayEntries','verifiedToEntries','activeVerifiedAirwayEntries','activeVerifiedToEntries','navdbActive','navdbPending','navdbStage','stage5Pending','stage5Committed','stage5AwaitingExec','stage6BasePlanId','stage6Selections','stage6PendingPlan','stage6AwaitingExec','fmcNavDataBanks','fixInfo','lastHoldExit','originResetRevision','softwareException','userNav','posShiftDraft','posShiftApplied','fmcPowerRecovery','fmcPowerRecoveryRevision']);
  const copy=value=>JSON.parse(JSON.stringify(value));
  function extract(state){const shared={};for(const key of keys)if(Object.hasOwn(state,key))shared[key]=copy(state[key]);return shared;}
  function apply(state,shared){for(const key of keys){if(Object.hasOwn(shared,key))state[key]=copy(shared[key]);else delete state[key];}}
  function create(){
   const peers=new Map(),subscribers=new Set(),baselines=new WeakMap();let shared=null,revision=0,delivering=false,initial=null;
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const crewFollower=()=>globalThis.B737CrewAuthorityV1?.isFollower()===true;
   function notify(){const value=copy(shared||{});for(const fn of [...subscribers])try{fn(value)}catch(_){/* Subscriber isolation */}}
   function deliver(peer){baselines.set(peer,copy(shared));peer.write(copy(shared));peer.refresh();}
   function attach(seat,peer){
@@ -386,7 +405,7 @@ try{
    peers.set(seat,peer);delivering=true;try{deliver(peer);}finally{delivering=false;}notify();
    return Object.freeze({
     publish(){
-     if(peers.get(seat)!==peer||delivering)return;
+     if(peers.get(seat)!==peer||delivering||crewFollower())return;
      const local=extract(peer.read()),base=baselines.get(peer)||{},next=copy(shared);
      // Only changed domains may be submitted; a stale untouched domain cannot replace central state.
      for(const key of keys){
@@ -408,7 +427,7 @@ try{
   }
  
  function applyFmcPowerRecovery(action){
-  if(delivering||!shared||!['GROUND_RESET','REJOIN_REQUIRED','REJOIN_EXECUTED'].includes(action))return false;
+  if(delivering||crewFollower()||!shared||!['GROUND_RESET','REJOIN_REQUIRED','REJOIN_EXECUTED'].includes(action))return false;
   if(action==='REJOIN_EXECUTED'&&shared.fmcPowerRecovery!=='REJOIN_REQUIRED')return false;
   if(action==='GROUND_RESET'){
    const old=shared;
@@ -425,7 +444,7 @@ try{
   delivering=true;try{for(const peer of peers.values())deliver(peer);}finally{delivering=false;}notify();return true;
  }
   function completeHold(event){
-   const k=event?.key;if(delivering||!/^HOLD_(?:[1-5]|PUB_[A-F0-9]{8})$/.test(k||'')||!shared?.routeActivated||typeof event.expected!=='string'||shared.active?.[k]!==event.expected)return false;
+   const k=event?.key;if(delivering||crewFollower()||!/^HOLD_(?:[1-5]|PUB_[A-F0-9]{8})$/.test(k||'')||!shared?.routeActivated||typeof event.expected!=='string'||shared.active?.[k]!==event.expected)return false;
    let h;try{h=JSON.parse(event.expected);}catch(_){return false;}if(h.exit!==true||h.ident!==event.ident)return false;
    if(k.startsWith('HOLD_PUB_'))shared.active[k]=JSON.stringify({deleted:true});else delete shared.active[k];
    if(shared.pending)delete shared.pending[k];if(shared.stagedRoute)delete shared.stagedRoute[k];shared.routeRevision=(shared.routeRevision||0)+1;
@@ -434,7 +453,7 @@ try{
   }
   function completeRta(event){
    const a=shared?.active,p=shared?.pending;
-   if(delivering||!shared?.routeActivated||!a||!event?.wpt||!event?.time||a.RTA_WPT!==event.wpt||a.RTA_TIME!==event.time||a.ORIGIN!==event.origin||a.DEST!==event.dest||
+   if(delivering||crewFollower()||!shared?.routeActivated||!a||!event?.wpt||!event?.time||a.RTA_WPT!==event.wpt||a.RTA_TIME!==event.time||a.ORIGIN!==event.origin||a.DEST!==event.dest||
     shared.routeRevision!==event.routeRevision||(globalThis.B737AvionicsFmcComputerV1?.planKey&&globalThis.B737AvionicsFmcComputerV1.planKey(shared)!==event.planKey))return false;
    a.RTA_PRIOR_WPT=a.RTA_WPT;a.RTA_PRIOR_TIME=a.RTA_TIME;delete a.RTA_WPT;delete a.RTA_TIME;
    if(p?.RTA_WPT===event.wpt){delete p.RTA_WPT;delete p.RTA_TIME;}
@@ -444,7 +463,7 @@ try{
    notify();return true;
   }
   function reportSoftwareException(event){
-   if(delivering||!shared)return false;
+   if(delivering||crewFollower()||!shared)return false;
    const next=copy(shared);
    const sg=globalThis.B737CduSgRouteV1,ref=event?.kind==='MOD'?sg?.snapshot?.():null;
    const navModification=typeof sg?.erase==='function'&&!!ref?.modified&&ref.connected===true&&
@@ -456,8 +475,8 @@ try{
    delivering=true;try{for(const peer of peers.values())deliver(peer);}finally{delivering=false;}
    notify();return true;
   }
-  // The host supplies only shared FMC domains. Never replace a local CDU's
-  // page, scratchpad, keyboard state, or installed navigation database.
+  // Host supplies authoritative shared FMC domains. Independent CDU display
+  // snapshots use the separate native screen port. Keep installed navdata local.
   function restoreCrewState(source){
    if(delivering||!source||typeof source!=='object'||Array.isArray(source)||
       !source.active||typeof source.active!=='object'||Array.isArray(source.active))return false;

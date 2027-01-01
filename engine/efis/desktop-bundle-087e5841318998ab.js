@@ -341,12 +341,9 @@ try{
   const faults={1:false,2:false};
   const notify=()=>win.dispatchEvent(new CustomEvent('b737:efis-source-change'));
   function trainingSupply(bus,voltage){
-   // The normal LIVE/COLD_DARK paths never need a diagnostic clone.
-   if(preset!=='FULL_ALIGN')return false;
    const flight=win.B737UnifiedFlightScenarioV1;
-   const cold=typeof flight?.getDisplayState==='function'?flight.getDisplayState()?.preset==='COLD_DARK':
-    flight?.getDiagnostics?.()?.active===true&&flight?.getState?.()?.preset==='COLD_DARK';
-   return !cold&&win.B737UnifiedBusFailureInjectionV1?.live?.isUnavailable(bus,voltage)!==true;
+   const cold=flight?.getDiagnostics?.()?.active===true&&flight?.getState?.()?.preset==='COLD_DARK';
+   return !cold&&preset==='FULL_ALIGN'&&win.B737UnifiedBusFailureInjectionV1?.live?.isUnavailable(bus,voltage)!==true;
   }
   function applySelection(snapshot){
    const supply=win.B737UnifiedBusConsumerLiveV1;

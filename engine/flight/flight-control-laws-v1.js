@@ -17,7 +17,79 @@
  // A V/S mode change commands a gradual pitch change then a delayed V/S response.
  const RATES=Object.freeze({rollDegSec:2.3,pitchDegSec:0.65,vsFpmSec:230,
   pitchCommandTauSec:2.6,rollCommandTauSec:1.5,lnavRollDegSec:6,lnavRollTauSec:.5});
- const TRIM_PITCH_DEG=2;
+ // Aircraft attitude = flight-path angle + trimmed body angle.
+ // QRH-300500.pdf D6-27370-3/500-SEP, 16 Dec 2016:
+ // pp 365-366 (300/22K), 421-422 (400/23.5K), 477-478 (500/20K).
+ // Tables are flight-with-unreliable-airspeed training reference anchors,
+ // not a measured aerodynamic polar or normal-flight approved command.
+ const TRIM_PITCH_DEG=2; // legacy compatibility for callers without aircraft state
+ const TRIM_REF={
+ '300':{weights:[32,40,48,56,64],cruiseWeights:[34,38,42,46,50,54],
+ cruise:[2,2,2.5,3,3,3.5],
+ rows:{0:[[210,210,210,220,230],[3.5,5,6,6.5,7]],
+ 1:[[190,190,190,200,210],[4,5.5,6.5,7,7.5]],
+ 5:[[180,180,180,190,200],[3.5,4.5,6,6.5,6.5]],
+ 15:[[150,150,150,160,170],[3.5,5.5,7.5,8,8]],
+ 30:[[116,129,141,152,162],[5,5,5,5.5,5.5]],
+ 40:[[113,125,137,150,161],[3.5,3.5,3.5,3.5,3]]}},
+ '400':{weights:[36,44,52,60,68],cruiseWeights:[36,44,52,60,68],
+ cruise:[2,2.5,3.5,4,4.5],
+ rows:{0:[[210,210,210,220,230],[4.5,5.5,6.5,7,7.5]],
+ 1:[[190,190,190,200,210],[4.5,6,7.5,7.5,8]],
+ 5:[[180,180,180,190,200],[4,5.5,7,7,7.5]],
+ 15:[[150,150,150,160,170],[5,6.5,8.5,8.5,8.5]],
+ 30:[[123,135,147,158,167],[5,5,5,5,5.5]],
+ 40:[[120,132,143,154,163],[3.5,3.5,3.5,3.5,3.5]]}},
+ '500':{weights:[32,36,44,52,60],cruiseWeights:[34,38,42,46,50,54],
+ cruise:[2,2,2.5,3,3,3.5],
+ rows:{0:[[210,210,210,210,220],[3.5,4.5,5.5,7,7]],
+ 1:[[190,190,190,190,200],[4,4.5,6,7.5,8]],
+ 5:[[180,180,180,180,190],[3.5,4,5.5,7,7.5]],
+ 15:[[150,150,150,150,160],[4,5,6.5,8.5,9]],
+ 30:[[114,121,134,145,155],[5.5,5.5,5.5,5.5,6]],
+ 40:[[112,118,130,141,150],[4,4,4,4,4]]}}
+ };
+ const TRIM_FLAPS=[0,1,5,15,30,40],S=91.04,G=9.80665;
+ function interpolate(xs,ys,x){
+  // Weight outside tabulated values is an explicit bounded simulator
+  // extrapolation, not another published QRH value.
+  let i=1;while(i<xs.length-1&&x>xs[i])i++;
+  return ys[i-1]+(ys[i]-ys[i-1])*(x-xs[i-1])/(xs[i]-xs[i-1]);
+ }
+ function dynamicPressure(casKt,altFt){
+  const h=clamp(altFt,-2000,65000),t=288.15-.0019812*Math.min(h,36089);
+  const p=101325*(t/288.15)**5.25588*Math.exp(-Math.max(0,h-36089)/20806);
+  const qc=101325*((1+.2*(casKt*KT_TO_MPS/340.294)**2)**3.5-1);
+  const mach2=5*((1+qc/p)**(2/7)-1);
+  return .7*p*mach2;
+ }
+ function trimPitchForFrame(frame){
+  if(!frame||frame.airborne===false||!finite(frame.iasKt)||frame.iasKt<80||
+    !finite(frame.altitudeFt)||!finite(frame.flapActual)||
+    frame.flapActual<0||frame.flapActual>40)return TRIM_PITCH_DEG;
+  const model=String(frame.model??'737-300'),ref=TRIM_REF[model.includes('400')?'400':model.includes('500')?'500':'300'];
+  const mass=finite(frame.massKg)?clamp(frame.massKg,30000,75000):54000;
+  const tons=mass/1000,weight=mass*G;
+  const load=1/Math.cos(clamp(finite(frame.bankDeg)?frame.bankDeg:0,-45,45)*RAD);
+  const cl=weight*load/(S*dynamicPressure(frame.iasKt,frame.altitudeFt));
+  const [cleanSpeed,cleanAtt]=ref.rows[0];
+  const refCleanSpeed=interpolate(ref.weights,cleanSpeed,tons);
+  const clTerminal=weight/(S*dynamicPressure(refCleanSpeed,10000));
+  const clCruise=weight/(S*dynamicPressure(280,10000));
+  const terminal=interpolate(ref.weights,cleanAtt,tons);
+  const cruise=interpolate(ref.cruiseWeights,ref.cruise,tons);
+  // The clean level-flight slope is inferred from QRH terminal/cruise
+  // anchors. Using it for flaps is a trainer approximation.
+  const slope=clamp((terminal-cruise)/Math.max(.05,clTerminal-clCruise),4,15);
+  function forFlap(f){
+   const [speeds,angles]=ref.rows[f];
+   const speed=interpolate(ref.weights,speeds,tons);
+   const referenceCL=weight/(S*dynamicPressure(speed,f>=30?0:10000));
+   return interpolate(ref.weights,angles,tons)+slope*(cl-referenceCL);
+  }
+  const pitch=interpolate(TRIM_FLAPS,TRIM_FLAPS.map(forFlap),frame.flapActual);
+  return clamp(pitch,-3,12);
+ }
  // Wind is FROM in the same true frame as the ground track. Command the
  // aircraft heading that cancels the component perpendicular to THAT track,
  // not the present heading, waypoint bearing, or uncorrected MCP course.
@@ -56,15 +128,15 @@
   if(Math.abs(error)<.02)return 0;
   return clamp(error*1.35,-limit,limit);
  }
- function pitchForVs(vsFpm,tasKt){
+ function pitchForVs(vsFpm,tasKt,frame){
   if(!finite(vsFpm)||!finite(tasKt))return null;
   const velocity=Math.max(60,tasKt)*KT_TO_MPS;
-  return clamp(TRIM_PITCH_DEG+Math.atan(vsFpm*FTPM_TO_MPS/velocity)/RAD,-10,15);
+  return clamp(trimPitchForFrame(frame)+Math.atan(vsFpm*FTPM_TO_MPS/velocity)/RAD,-10,15);
  }
- function vsForPitch(pitchDeg,tasKt){
+ function vsForPitch(pitchDeg,tasKt,frame){
   if(!finite(pitchDeg)||!finite(tasKt))return null;
   const velocity=Math.max(60,tasKt)*KT_TO_MPS;
-  return clamp(Math.tan(clamp(pitchDeg-TRIM_PITCH_DEG,-12,13)*RAD)*velocity/FTPM_TO_MPS,-5000,5000);
+  return clamp(Math.tan(clamp(pitchDeg-trimPitchForFrame(frame),-12,13)*RAD)*velocity/FTPM_TO_MPS,-5000,5000);
  }
  function altitudeVs(altitude,targetAlt,rate=2){
   if(!finite(altitude)||!finite(targetAlt))return null;
@@ -85,9 +157,9 @@
    vs=target.glideVsFpm;
   vs=clamp(vs,-5000,5000);
   const pitchHold=target.verticalMode==='PITCH'&&finite(target.pitchDeg);
-  const desiredPitchDeg=pitchHold?clamp(target.pitchDeg,-10,15):pitchForVs(vs,tas);
+  const desiredPitchDeg=pitchHold?clamp(target.pitchDeg,-10,15):pitchForVs(vs,tas,frame);
   return {desiredBankDeg:bank,
-   desiredVsFpm:pitchHold?vsForPitch(desiredPitchDeg,tas):vs,
+   desiredVsFpm:pitchHold?vsForPitch(desiredPitchDeg,tas,frame):vs,
    desiredPitchDeg,rates:RATES};
  }
  function move(current,target,maxRate,dt){
@@ -115,12 +187,12 @@
   // This is NOT a certified stall/alpha protection law.
   const sinkDemand=finite(frame.aeroEnvelope?.sinkDemandFpm)?
    clamp(frame.aeroEnvelope.sinkDemandFpm,0,1200):0;
-  const commandedPhysicalVs=vsForPitch(pitchDeg,frame.tasKt)-sinkDemand;
+  const commandedPhysicalVs=vsForPitch(pitchDeg,frame.tasKt,{...frame,bankDeg})-sinkDemand;
   const vsFpm=move(frame.vsFpm,commandedPhysicalVs,RATES.vsFpmSec,dt);
   return {...desired,bankDeg,pitchDeg,vsFpm,
    commandedPitchDeg:pitchDemand,commandedBankDeg:bankDemand,
    actualVsFromPitchFpm:commandedPhysicalVs};
  }
- return Object.freeze({VERSION,RATES,TRIM_PITCH_DEG,headingForTrack,bankForHeading,bankForLnav,pitchForVs,
+ return Object.freeze({VERSION,RATES,TRIM_PITCH_DEG,trimPitchForFrame,headingForTrack,bankForHeading,bankForLnav,pitchForVs,
   vsForPitch,altitudeVs,guidance,stepAttitude,move,difference,wrap});
 });

@@ -12,7 +12,7 @@
   try{
    if(!api()?.command)throw Error('Engine indication backend unavailable');
    const result=api().command({type,...(value!==undefined?{value}:{})});
-   if(result===null)throw Error('Engine indication ECU not ready');
+   if(result===null||result===false||result?.accepted===false)throw Error(result?.reason||'Engine indication ECU not ready');
    lastError=null;return true;
   }catch(error){lastError=String(error?.message||error);win.console.warn('FUEL USED physical control',error);return false;}
  }
@@ -57,7 +57,7 @@
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture'])control.addEventListener(event,release);
   control.addEventListener('keydown',e=>{
-   if(!['ArrowUp','ArrowDown',' '].includes(e.key))return;
+   if(!['ArrowUp','ArrowDown',' '].includes(e.key)||e.repeat)return;
    e.preventDefault();e.stopPropagation();
    if(e.key==='ArrowUp'){held='RESET';label.textContent='RESET';command('RESET_FUEL_USED');}
    else{held='USED';label.textContent='USED';command('FUEL_MODE','USED');}

@@ -607,6 +607,7 @@ function initialState(){return {
  schema:"B737_MCP_AFDS_V1",revision:0,
  electrical:{globalPowerPossible:null,feed:STATES.UNVERIFIED,mcpPower:null,course2Power:null,electronic1:null,dc1:null,batteryBus:null,rawRevision:null},
  fccChannels:fccChannelSample(),
+ stabTrimControl:{normal:null,actuatorPowered:null},
  fd:{left:false,right:false},autoThrottleArm:false,
  values:{courseL:261,courseR:261,speed:110,machHundredths:60,heading:134,altitude:10000,verticalSpeed:0},
   speedDisplayMode:"IAS",bankAngleLimit:20,
@@ -888,6 +889,13 @@ function transition(state,action){
   if(!s.fd.left&&!s.fd.right&&(!s.togaActive||!s.togaFdAutoPopUp&&!['TOGA_BELOW_2000_RA','DUAL_AP_TOGA_AFTER_TOUCHDOWN'].includes(action.reason)))clearGuidance(s);
   // FCOM: switching the A/P off does NOT turn F/D select switches off;
   // command bars may stay visible with valid pitch+roll F/D modes.
+  return done();
+ }
+ if(action.type==="STAB_TRIM_POWER"){
+  const t=action.sample;
+  if(t?.confirmed!==true||typeof t.autopilotNormal!=='boolean'||![true,false,null].includes(t.apActuatorPower))
+   return rejected(s,"STAB_TRIM_POWER_UNCONFIRMED");
+  s.stabTrimControl={normal:t.autopilotNormal,actuatorPowered:t.apActuatorPower};
   return done();
  }
  if(action.type==="ELECTRICAL"){
@@ -1368,7 +1376,7 @@ function transition(state,action){
   // absent/unverified evidence or from F/D switch state alone.
   if(s.flight?.controlWheelForceApplied===true)
    return rejected(s,"AP_ENGAGEMENT_INHIBITED_WHEEL_FORCE");
-  if(s.flight?.stabTrimAutopilotNormal===false)
+  if(s.stabTrimControl?.normal===false||s.stabTrimControl?.normal==null&&s.flight?.stabTrimAutopilotNormal===false)
    return rejected(s,"AP_ENGAGEMENT_INHIBITED_STAB_TRIM_CUTOUT");
   if(s.flight?.apDisengageBarUp===false)
    return rejected(s,"AP_ENGAGEMENT_INHIBITED_DISENGAGE_BAR");
@@ -1551,10 +1559,34 @@ try{
 const Core=window.B737McpModeCoreV1;
 if(!Core)throw Error("B737McpModeCoreV1 missing");
 let state=Core.initialState(),lastElectrical="",visualTest=false,ready=false;
+let crewFollower=false,crewAfdsReceived=false,crewAfdsSignature='';
+function setCrewFollower(value){
+ const next=value===true;if(next===crewFollower)return;crewFollower=next;
+ if(!crewFollower){crewAfdsReceived=false;crewAfdsSignature='';lastElectrical='';}
+}
+function applyCrewState(sample){
+ if(!crewFollower||sample?.schema!=='B737_MCP_AFDS_V1'||!Number.isSafeInteger(sample.revision))return false;
+ // The frame is accepted only from the peer's authenticated controller path.
+ // Validate every required core record before replacing the sole AFDS owner.
+ const expected=Core.initialState();
+ if(Object.keys(expected).some(key=>!Object.hasOwn(sample,key)))return false;
+ for(const key of ['electrical','fccChannels','stabTrimControl','fd','values','modes','evidence','pending','selectors','armed','capture','override','nav','landing','dualApproach','targets']){
+  if(!sample[key]||typeof sample[key]!=='object'||Array.isArray(sample[key]))return false;
+ }
+ let candidate,signature;
+ try{candidate=JSON.parse(JSON.stringify(sample));Core.output(candidate);signature=JSON.stringify(candidate);}
+ catch(_){return false;}
+ if(crewAfdsReceived&&signature===crewAfdsSignature)return true;
+ state=candidate;crewAfdsSignature=signature;crewAfdsReceived=true;
+ project();notify();return true;
+}
 let status=null,modeReadout=null;
 const own=(o,k)=>o&&Object.prototype.hasOwnProperty.call(o,k);
 function notify(){window.dispatchEvent(new CustomEvent("b737:mcp-afds-state",{detail:Core.output(state)}));}
 function send(action){
+ // Commands are forwarded by the same peer hardware/command listeners; the
+ // follower must not independently advance FCC transitions after a frame.
+ if(crewFollower&&crewAfdsReceived)return Core.output(state);
  state=Core.transition(state,action);
  project();notify();return Core.output(state);
 }
@@ -1598,6 +1630,18 @@ function electrical(){
  lastElectrical=fingerprint;
  send({type:"ELECTRICAL",snapshot:{...observed,bus},fccChannels});
 }
+function observeStabTrimPower(sample){
+ if(sample?.confirmed!==true)return;
+ const t=state.stabTrimControl;
+ if(t?.normal===sample.autopilotNormal&&t?.actuatorPowered===sample.apActuatorPower)return;
+ send({type:"STAB_TRIM_POWER",sample});
+}
+function seedStabTrimPower(){
+ const t=window.B737StabilizerTrim,p=t?.getTrimPower?.(),c=t?.getCutouts?.();
+ if(p&&c)observeStabTrimPower({confirmed:true,autopilotNormal:c.AUTOPILOT==='NORMAL',apActuatorPower:p.apActuatorPower});
+}
+window.addEventListener('b737:stab-trim-power-state',e=>observeStabTrimPower(e.detail));
+queueMicrotask(seedStabTrimPower);
 for(const name of ["b737:cb-state-change","b737:electrical-distribution-changed",
  "b737:electrical-v7-state","b737:electrical-owner-ready",
  "b737:bus-failure-injection-changed","b737:bus-consumer-snapshot","b737:ata29-physical-change"])
@@ -1709,6 +1753,7 @@ function hardwareCommand(e){
  }
  function requestMode(id){
  if(!id)return;
+ if(crewFollower&&crewAfdsReceived)return Core.output(state);
  // Use a fresh qualified simulated RA at the interaction boundary, but
  // leave every command decision and transition in the deterministic core.
  const out=Core.output(state),sim=window.B737UnifiedFlightScenarioV1;
@@ -1855,6 +1900,7 @@ function applyGroundPreset({speedKt,headingMag,altitudeFt,atArm=false}={}){
 window.B737McpAFDSBridgeV1=Object.freeze({
  applyGroundPreset,
  getState:()=>JSON.parse(JSON.stringify(state)),
+ setCrewFollower,applyCrewState,getCrewRevision:()=>state.revision,
  getOutput:()=>Core.output(state),
  applyFinal10Preset,
  getApproachDiagnostics:()=>{
@@ -1894,7 +1940,7 @@ window.B737McpAFDSBridgeV1=Object.freeze({
  press:requestMode,
  applyCrewControl:(type,id,value)=>{if(type==='mcpValue')return send({type:'VALUE',id,value});if(type==='mcpHardware'){if(['FD_LEFT','FD_RIGHT','AT_ARM','VS_WHEEL','CO','SPD_INTV','ALT_INTV'].includes(id)){hardwareCommand({detail:{id,value,method:'crew'}});return Core.output(state);}window.B737McpHardwareV1?.setState(id,value);return true;}return false;},
 
- reset:()=>{window.dispatchEvent(new CustomEvent("b737:afds-owner-reset"));send({type:"RESET"});lastElectrical="";electrical();return Core.output(state);}
+ reset:()=>{window.dispatchEvent(new CustomEvent("b737:afds-owner-reset"));send({type:"RESET"});seedStabTrimPower();lastElectrical="";electrical();return Core.output(state);}
 });
 })();
 

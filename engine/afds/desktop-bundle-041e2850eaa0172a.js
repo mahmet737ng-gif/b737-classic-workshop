@@ -37,6 +37,21 @@ try{
     !valid(d?.speedKt)||!valid(d?.levelOffAltitudeFt)||!valid(plan.iasKt)||!valid(plan.altitudeFt))return null;
   return {side,iasKt:plan.iasKt,altitudeFt:plan.altitudeFt};
  }
+ // Selected altitude is a barometric indication, but the flight plant
+ // integrates MSL. Invert the same pressure/altimeter model used by the
+ // native instrument, choosing the active FCC's corresponding station.
+ function selectedMslAltitude(selected,flight,mcp){
+  if(!valid(selected))return selected;
+  const station=mcp.modes?.autopilot==='CMD_B'?'firstOfficer':'captain';
+  const qnh=globalThis.B737UnifiedPhotoGaugeBridgeV1?.getCrewAltimeter?.(station,'qnh');
+  const indicate=globalThis.B737PhotoGauges?.indicatedAltitude;
+  if(!valid(qnh)||qnh<870||qnh>1085||typeof indicate!=='function')return selected;
+  const ambient=globalThis.WeatherEngine?.atmosphere?.(flight);
+  const metar=ambient?.metar?.qnhHpa,weight=ambient?.weight;
+  const std=1013.25, effective=valid(metar)&&valid(weight)?std+(metar-std)*clamp(weight,0,1):std;
+  const result=indicate(selected,effective*std/qnh);
+  return valid(result)&&result>=0&&result<=65000?Math.round(result*10)/10:selected;
+ }
  function createState(){return {schema:VERSION,engagementKey:'',
   altitudeHoldFt:null,cwsHeadingDeg:null,cwsAltitudeFt:null,
   altitudeCapture:false,altitudeHeld:false,selectedAltitudeFt:null,
@@ -79,7 +94,7 @@ try{
   const direction=m.lateral;
   const lnavBank=25,independentBank=15;
   const speedForPitch=valid(flight.tasKt)?flight.tasKt:flight.iasKt;
-  const pitchForVs=vs=>Laws?.pitchForVs(vs,speedForPitch)??clamp(
+  const pitchForVs=vs=>Laws?.pitchForVs(vs,speedForPitch,flight)??clamp(
    2+Math.atan2(vs*.3048/60,Math.max(speedForPitch*.514444,35))*180/Math.PI,-10,15);
   const bankForHeading=(trueTarget,limit=bankLimit)=>Laws?.bankForHeading(flight.trueHeadingDeg,trueTarget,limit)??
    clamp(delta(flight.trueHeadingDeg,trueTarget)*.65,-limit,limit);
@@ -87,12 +102,18 @@ try{
    clamp((alt-flight.altitudeFt)*2,-2500,2500);
   function acquireAltitude(selected,{predictive=false}={}){
    if(!valid(selected))return false;
+   // VS and LVL CHG are MCP barometric selections. FMC VNAV's
+   // trajectory datum is separately owned; leave its predictive behavior intact.
    const plan=flight.altitudeCapture;
+   if(!predictive){
+    selected=selectedMslAltitude(selected,flight,mcp);
+    if(plan&&Math.abs(plan.targetAltitudeFt-selected)<1)selected=plan.targetAltitudeFt;
+   }
    const samePlan=plan?.targetAltitudeFt===selected;
    // A predicted deadline is not a capture confirmation if real modeled
    // V/S was saturated by available energy.
-   const settled=samePlan&&plan.phase==='HELD'&&(!predictive||
-    Math.abs(flight.altitudeFt-selected)<=.5&&Math.abs(flight.vsFpm)<=5);
+   const settled=samePlan&&plan.phase==='HELD'&&
+    Math.abs(flight.altitudeFt-selected)<=.5&&Math.abs(flight.vsFpm)<=5;
    const alreadyAcquiring=!altitudeChanged&&(predictive?
     samePlan&&plan.predictive===true&&(plan.phase==='ACQUIRE'||settled):
     (mcp.capture?.pitch==='ALT_ACQ'||out.state.altitudeCapture)&&(!plan||samePlan));
@@ -110,6 +131,13 @@ try{
     if(!predictive)out.altitudeHoldConfirmed=true;
     out.actions.push({type:'ALTITUDE',value:selected});
     out.pitchCommandDeg=pitchForVs(0);
+   }else if(samePlan&&plan.phase==='HELD'){
+    // A completed *profile* is not proof of actual altitude acquisition.
+    // Keep ALT ACQ annunciated and let the existing altitude feedback law
+    // eliminate residual height/rate error without restarting a finished plan.
+    out.actions.push({type:'ALTITUDE',value:selected});
+    const diff=selected-flight.altitudeFt;
+    out.pitchCommandDeg=pitchForVs(Math.abs(diff)<2?0:Math.sign(diff)*clamp(Math.abs(diff)*5,40,700));
    }else{
     out.actions.push({type:'ALT_ACQ',value:selected,...(predictive?{predictive:true}:{})});
     out.pitchCommandDeg=pitchForVs(samePlan?plan.vsFpm:flight.vsFpm);
@@ -131,9 +159,9 @@ try{
    // heading. Only a valid observed/WMM2025 variation may bridge them.
    if(valid(nav?.magneticVariationDeg)){
     const targetTrue=norm(v.heading+nav.magneticVariationDeg);
-    out.actions.push({type:'HEADING',value:targetTrue});
+    out.actions.push({type:'HEADING',value:targetTrue,lateralAuthority:'MCP_HDG_SEL'});
     out.actions.push({type:'BANK_LIMIT',value:bankLimit});
-    out.rollCommandDeg=bankForHeading(targetTrue);
+    out.rollCommandDeg=Laws?.headingSelectBank(flight,targetTrue,bankLimit)??bankForHeading(targetTrue);
     out.rollValid=true;
    }else out.reasons.push('HDG_SEL_MAGNETIC_VARIATION_UNAVAILABLE');
   }else if(direction==='LNAV'){
@@ -178,8 +206,9 @@ try{
    out.pitchValid=true;
   }else if(pitchMode==='ALT_HLD'||mcp.capture?.pitch==='ALT_HOLD'){
    if(!valid(out.state.altitudeHoldFt))
-    out.state.altitudeHoldFt=valid(mcp.altHoldReferenceFt)?mcp.altHoldReferenceFt:mcp.capture?.pitch==='ALT_HOLD'&&valid(v.altitude)?
-     v.altitude:flight.altitudeFt;
+    out.state.altitudeHoldFt=mcp.capture?.pitch==='ALT_HOLD'?
+     selectedMslAltitude(valid(mcp.altHoldReferenceFt)?mcp.altHoldReferenceFt:v.altitude,flight,mcp):
+     valid(mcp.altHoldReferenceFt)?mcp.altHoldReferenceFt:flight.altitudeFt;
    out.actions.push({type:'ALTITUDE',value:out.state.altitudeHoldFt});
    out.pitchCommandDeg=pitchForVs(altitudeVs(out.state.altitudeHoldFt));
    out.pitchValid=true;
@@ -1031,17 +1060,22 @@ try{
   return 15-1.9812*Math.min(frame.altitudeFt,36089)/1000+isa;
  }
  // END 737-500/18.5K SIMULATED ADC ATMOSPHERE
- function sendAvionics(){
-  if(!state)return;
-  lastFlightAvionics=performance.now();
+ function deriveCrewAirData(){
   const ambient=win.WeatherEngine?.atmosphere(state);
   const metarPressureAlt=ambient?.pressureAltitudeFt??state.altitudeFt;
   const baselineOat=Object.hasOwn(state,'wxOriginalOat')?state.wxOriginalOat:state.oatC;
-  const adc=producer('ADC');
   const air=scenarioAdcAirData(state.iasKt,metarPressureAlt,ambient?.satC??climb185Sat({...state,oatC:baselineOat})??baselineOat);
    const sample={pressureAltitudeFt:metarPressureAlt,casKt:state.iasKt,iasKt:state.iasKt,
    tasKt:air.tasKt,mach:air.mach,satC:air.satC,
    source:'FLIGHT_SCENARIO_V1_TRAINING'};
+  return sample;
+ }
+ function crewSnapshot(){const frame=snapshot();if(frame)frame.crewAirData=deriveCrewAirData();return frame;}
+ function sendAvionics(){
+  if(!state)return;
+  lastFlightAvionics=performance.now();
+  const adc=producer('ADC'),remote=state.crewAirData;
+  const sample=crewFollower&&remote?.source==='FLIGHT_SCENARIO_V1_TRAINING'&&remote.iasKt===state.iasKt&&remote.casKt===state.iasKt&&[remote.pressureAltitudeFt,remote.tasKt,remote.mach,remote.satC].every(Number.isFinite)?remote:deriveCrewAirData();
   // CB-EXPANSION-V2 SENSOR PORT
   const sensor=win.B737UnifiedCB;
   const lost=(keys,bus=null)=>keys.some(key=>sensor?.available?.(key)===false)||!!bus&&(win.B737UnifiedBusConsumerLiveV1?.getBus?.(bus,'115VAC')?.powered===false&&win.B737UnifiedEfisSources?.trainingSupply?.(bus,'115VAC')!==true);
@@ -1083,9 +1117,12 @@ try{
  // END DELAYED FLIGHT TELEMETRY
  function publish(){
   if(!state||!active)return;
-  // Apply a prefetched fresh station report on the first publication, even when held paused.
-  win.WeatherEngine?.applyAmbientOat(state);
-  state.weatherObservation=win.WeatherEngine?.weatherObservation(state)??null;
+  // Apply station reports at the actual physics owner; follower displays
+  // retain the authoritative observation transported in the full packet.
+  if(!crewFollower||!state.crewAirData){
+   win.WeatherEngine?.applyAmbientOat(state);
+   state.weatherObservation=win.WeatherEngine?.weatherObservation(state)??null;
+  }
   const sample={valid:true,sourceTimestampMs:Date.now(),gsKt:state.gsKt,
    trueTrackDeg:state.trueTrackDeg,trueHeadingDeg:state.trueHeadingDeg,
    pitchDeg:state.pitchDeg,rollDeg:state.bankDeg,altitudeFt:state.altitudeFt,verticalSpeedFpm:state.vsFpm,
@@ -1127,18 +1164,20 @@ try{
  }
  function updateUI(){
   const stopButton=by('flightStop'),pauseButton=by('flightPause'),takeoffButton=by('flightTakeoff');
-  if(stopButton)stopButton.disabled=!state||state.airborne===true;
-  if(pauseButton){pauseButton.disabled=!state||(pause&&state?.preset==='FINAL_10'&&win.B737CrewScenarioReadyV1?.canStart?.()===false);pauseButton.textContent=state&&pause?'START':'PAUSE';}
+  // Assign only actual changes. In a read-only observer this removes repeated
+  // DOM text replacements, attribute churn and MutationObserver wake-ups.
+  const put=(element,key,value)=>{if(element&&element[key]!==value)element[key]=value;};
+  if(stopButton)put(stopButton,'disabled',!state||state.airborne===true);
+  if(pauseButton){put(pauseButton,'disabled',!state||(pause&&state?.preset==='FINAL_10'&&win.B737CrewScenarioReadyV1?.canStart?.()===false));put(pauseButton,'textContent',state&&pause?'START':'PAUSE');}
   const sceneToggle=by('flightScenarioSceneToggle');
   if(sceneToggle){
-   sceneToggle.disabled=!state||!active||(pause&&state?.preset==='FINAL_10'&&win.B737CrewScenarioReadyV1?.canStart?.()===false);
-   sceneToggle.textContent=state&&pause?'START':'PAUSE';
-   sceneToggle.setAttribute('aria-pressed',String(!!state&&!pause));
-   sceneToggle.dataset.flightStatus=!state?'NOT_LOADED':pause?'PAUSED':'RUNNING';
-   sceneToggle.title=!state?'Load a FLT PHASE scenario first':
-    pause?'Start flight simulation':'Pause flight simulation';
+   put(sceneToggle,'disabled',!state||!active||(pause&&state?.preset==='FINAL_10'&&win.B737CrewScenarioReadyV1?.canStart?.()===false));
+   put(sceneToggle,'textContent',state&&pause?'START':'PAUSE');
+   const pressed=String(!!state&&!pause);if(sceneToggle.getAttribute('aria-pressed')!==pressed)sceneToggle.setAttribute('aria-pressed',pressed);
+   put(sceneToggle.dataset,'flightStatus',!state?'NOT_LOADED':pause?'PAUSED':'RUNNING');
+   put(sceneToggle,'title',!state?'Load a FLT PHASE scenario first':pause?'Start flight simulation':'Pause flight simulation');
   }
-  if(takeoffButton)takeoffButton.disabled=!state||!(state.phase==='GROUND_READY'||(state.airborne===true&&state.radioAltitudeFt<2000));
+  if(takeoffButton)put(takeoffButton,'disabled',!state||!(state.phase==='GROUND_READY'||(state.airborne===true&&state.radioAltitudeFt<2000)));
  }
  function stop(){
   // Never withdraw the only IRS/ADC/RA telemetry source while the aircraft
@@ -1463,8 +1502,7 @@ try{
    try{
     // Read actual flap actuator travel while paused; only flight time and
     // kinematics are frozen, not the physical setup of the aircraft.
-    syncLoadedMass();
-    syncAeroConfiguration();
+    if(!crewFollower){syncLoadedMass();syncAeroConfiguration();}
     if(!pause&&!crewFollower){
     if(now-lastEngineContextAt>=900){
      lastEngineContextAt=now;
@@ -1622,12 +1660,13 @@ try{
  // The render loop needs only immutable scalar observations, not the
  // full aircraft / prediction / guidance snapshot on every frame.
  let displayOwner=null, displayState=null;
+ const crewDisplay=raw=>win.B737SharedFlightPresentationV1?.project(raw)??raw;
  function getDisplayState(){
   if(!active||!state)return null;
-  if(displayOwner===state&&displayState?.paused===pause)return displayState;
+  if(displayOwner===state&&displayState?.paused===pause)return crewDisplay(displayState);
   displayOwner=state;
   const v=state,a=v.aeroEnvelope;
-  return displayState=Object.freeze({
+  displayState=Object.freeze({
    schema:v.schema,revision:v.revision,elapsedSec:v.elapsedSec,icao:v.icao,runway:v.runway,
    phase:v.phase,preset:v.preset,paused:pause,airborne:v.airborne,lat:v.lat,lon:v.lon,
    pitchDeg:v.pitchDeg,bankDeg:v.bankDeg,iasKt:v.iasKt,gsKt:v.gsKt,vsFpm:v.vsFpm,
@@ -1637,11 +1676,13 @@ try{
    aeroEnvelope:a?Object.freeze({source:a.source,stallKt:a.stallKt,stickShakerKt:a.stickShakerKt,
     minimumManeuverKt:a.minimumManeuverKt,belowShaker:a.belowShaker}):null
   });
+  return crewDisplay(displayState);
  }
  // Preserve the background simulation policy, but never claim hidden time
  // as foreground catch-up when Android resumes this page.
  doc.addEventListener('visibilitychange',()=>{lastTick=performance.now();});
- const api=Object.freeze({version:VERSION,getState:snapshot,getDisplayState,refreshFlightTelemetryIfDelayed,getSelectedPreset:selectedPreset,startFromSelection:load,prepareScenario,
+ const getCrewSyncPoint=()=>active&&state?{altitudeFt:state.altitudeFt,iasKt:state.iasKt,trueHeadingDeg:state.trueHeadingDeg,airborne:state.airborne===true}:null;
+ const api=Object.freeze({version:VERSION,getState:snapshot,getCrewState:crewSnapshot,getDisplayState,getCrewSyncPoint,refreshFlightTelemetryIfDelayed,getSelectedPreset:selectedPreset,startFromSelection:load,prepareScenario,
   getRate,setRate,canSetRate,
   loadScenario:(config,options={})=>{labRate=1;selectedRate=1;win.B737UnifiedInstructorNonNormalV1?.clearRapid?.();win.B737EngineFailureV1Scenario?.reset();win.B737ColdDarkGeneralPresetV1?.stop();win.B737PoweredGeneralPresetsV1?.stop();const weight=!options.crewReplay&&!config.qrh&&!Number.isFinite(config.massKg)?enteredScenarioWeight():null;if(weight)config={...config,...weight};state=prepareScenario(config);
    if(config.qrh===true){
@@ -1683,13 +1724,16 @@ try{
   crewFollower:value=>{crewFollower=value===true;if(sharedRoom())selectedRate=1;lastTick=performance.now();signalRate();},
   followCrew:(sample,paused)=>{
    const initial=!active||state?.icao!==sample.icao||state?.runway!==sample.runway||state?.preset!==sample.preset;
-   state=sample;active=true;pause=paused;crewFollower=true;lastTick=performance.now();
+   state=JSON.parse(JSON.stringify(sample));active=true;pause=paused;crewFollower=true;lastTick=performance.now();
    win.B737StabilizerTrim?.restoreFlightFrame?.(state.stabilizerTrim);
    win.B737LateralTrimUnifiedV1?.restoreFlightFrame?.(state.lateralTrim);
    if(initial||lastTick-lastEngineContextAt>=900){
     lastEngineContextAt=lastTick;syncInitialEngineContext();
    }
-   publish();updateUI();
+   publish();
+   if(doc.documentElement.dataset.crewRole==='observer')lastPublish=performance.now();
+   updateUI();
+   if(doc.documentElement.dataset.crewRole==='observer')lastUI=performance.now();
    // A follower can receive a flight sample before loadFlight after
    // a late join/reconnect. Restore real FINAL_10 cockpit owners, including
    // immediate FLAPS 30 and LE FULL, not only the flight display numbers.

@@ -30,6 +30,110 @@
  });
  const FUEL_PUMP_CONTROL_FEEDS=Object.freeze({'fuel.main1AftPump':'dc1','fuel.main2FwdPump':'dc1','fuel.centerLeftPump':'dc1','fuel.main1FwdPump':'dc2','fuel.main2AftPump':'dc2','fuel.centerRightPump':'dc2'});
  const CB_ITEMS=Object.freeze({
+  // Verified native physical branches, distinct motors/control feeds.
+  "MRG-CL-182-037":"flight.autoSlatDC1|flight.autoSlatDC2",
+  "MRG-CL-183-018":"instrument.adiFO",
+  "MRG-CL-183-029":"antiice.engineWing1",
+  "MRG-CL-183-046":"antiice.engineWing2",
+  "MRG-CL-184-023":"electrical.externalPowerControl",
+  "MRG-CL-184-024":"electrical.externalPowerControl",
+  "MRG-CL-184-026":"@P18-1~ALL~E3|@P6-2~ALL~C2",
+  "MRG-CL-185-003":"@P18-1~ALL~A7",
+  "MRG-CL-185-026":"hyd.lgtuPrimary|hyd.lgtuSecondary",
+  "MRG-CL-186-001":"lights.turnoffL",
+  "MRG-CL-186-005":"lights.position",
+  "MRG-CL-186-006":"lights.taxi",
+  "MRG-CL-186-011":"lights.turnoffR",
+  "MRG-CL-186-032":"air.packL|air.packR",
+  "MRG-CL-187-019":"@P6-4~ACTIVE~E5",
+  "MRG-CL-187-021":"@P6-4~ACTIVE~B4",
+  "MRG-CL-187-043":"tat.heater",
+  "MRG-CL-188-001":"air.tempManual",
+  "MRG-CL-188-002":"air.tempManual",
+  "MRG-CL-188-019":"radio.NAV1_VOR_LOC|radio.NAV1_GLIDESLOPE",
+  "MRG-CL-188-020":"radio.NAV2_VOR_LOC|radio.NAV2_GLIDESLOPE",
+  "MRG-CL-188-024":"@P6-1~ALL~D15|@P6-1~ALL~D14",
+  "MRG-CL-188-026":"@P6-11~ALL~B9|@P6-11~ALL~B7",
+  "MRG-CL-188-027":"@P6-12~ALL~B9",
+  "MRG-CL-188-028":"@P6-12~ALL~B8|@P6-12~ALL~B7",
+  "MRG-CL-188-029":"@P6-11~ALL~B8",
+  "MRG-CL-188-030":"@P18-3~ALL~F1",
+  "MRG-CL-188-033":"@P18-3~ALL~F3",
+  "MRG-CL-188-034":"@P18-3~ALL~E1",
+  "MRG-CL-188-036":"@P18-3~ALL~E3",
+  "MRG-CL-188-040":"antiice.wingValve",
+  "MRG-CL-188-041":"air.overheatDetector",
+  "MRG-CL-183-025":"@P6-11~ALL~C2",
+  "MRG-CL-183-026":"@P6-12~ALL~C2",
+  "MRG-CL-183-034":"@P6-2~ALL~A14",
+  "MRG-CL-183-051":"@P6-2~ALL~A15",
+  "MRG-CL-184-037":"@P6-3~ALL~E5",
+  "MRG-CL-184-038":"@P6-3~ALL~D5",
+  "MRG-CL-184-039":"@P6-3~ALL~C7",
+  "MRG-CL-184-040":"@P6-3~ALL~B7",
+  "MRG-CL-184-041":"@P6-3~ALL~C3",
+  "MRG-CL-184-042":"@P6-3~ALL~B3",
+  "MRG-CL-184-044":"@P6-3~ALL~E3",
+  "MRG-CL-184-045":"@P6-3~ALL~E7",
+  "MRG-CL-184-046":"@P6-3~ALL~E3",
+  "MRG-CL-184-047":"@P6-3~ALL~E7",
+  "MRG-CL-184-048":"@P6-3~ALL~E7",
+  "MRG-CL-184-049":"@P6-3~ALL~E7",
+  "MRG-CL-184-050":"@P6-3~ALL~E3",
+  // ATA24 audit: source rows matched to existing native CB owner.
+  "MRG-CL-182-005":"instrument.adc1AC",
+  "MRG-CL-182-019":"probe.alphaL",
+  "MRG-CL-182-021":"probe.alphaR",
+  "MRG-CL-182-024":"brakes.antiskidWarning",
+  "MRG-CL-182-025":"brakes.antiskidInboard",
+  "MRG-CL-182-026":"brakes.antiskidOutboard",
+  "MRG-CL-182-028":"fire.extinguisherAPU",
+  "MRG-CL-182-029":"electrical.apuGenControl",
+  "MRG-CL-182-034":"warning.aural",
+  "MRG-CL-182-035":"brakes.autobrakeControl",
+  "MRG-CL-182-045":"electrical.alternateCharger",
+  "MRG-CL-182-046":"electrical.charger",
+  "MRG-CL-182-047":"hyd.brakePressure",
+  "MRG-CL-183-002":"fmc.CDU_CAPT",
+  "MRG-CL-183-003":"fmc.CDU_FO",
+  "MRG-CL-183-008":"fmc.daa2IrsAC",
+  "MRG-CL-183-009":"fmc.daa2DC",
+  "MRG-CL-187-007":"com.paAmplBattery",
+  "MRG-CL-183-030":"air.bleedLeftControl",
+  "MRG-CL-183-037":"engine1.ignitionLeft",
+  "MRG-CL-183-038":"engine1.ignitionRight",
+  "MRG-CL-183-047":"air.bleedRightControl",
+  "MRG-CL-184-002":"engine2.ignitionLeft",
+  "MRG-CL-184-003":"engine2.ignitionRight",
+  "MRG-CL-184-027":"engine1.fireDetector|engine2.fireDetector|apu.fireDetector",
+  "MRG-CL-184-051":"fuel.quantityCommon",
+  "MRG-CL-185-007":"hyd.pressureA",
+  "MRG-CL-185-009":"hyd.pressureB",
+  "MRG-CL-185-014":"electrical.inverterControl",
+  "MRG-CL-185-016":"irs.R.ac",
+  "MRG-CL-185-018":"irs.L.ac",
+  "MRG-CL-185-019":"irs.L.dc",
+  "MRG-CL-185-020":"irs.R.dc",
+  "MRG-CL-185-025":"gear.indication",
+  "MRG-CL-186-024":"warning.masterCaution",
+  "MRG-CL-186-025":"mcp.power",
+  "MRG-CL-186-026":"mcp.course2",
+  "MRG-CL-186-037":"probe.elevatorL",
+  "MRG-CL-186-038":"probe.elevatorR",
+  "MRG-CL-186-046":"press.autoAC",
+  "MRG-CL-186-047":"press.auto1",
+  "MRG-CL-186-048":"press.auto2",
+  "MRG-CL-186-049":"press.autoDC",
+  "MRG-CL-187-001":"press.manual",
+  "MRG-CL-187-002":"press.manualAC",
+  "MRG-CL-187-003":"press.standbyAC",
+  "MRG-CL-187-004":"press.standbyDC",
+  "MRG-CL-187-005":"press.manualDC",
+  "MRG-CL-187-030":"hyd.standbyPumpAlternate",
+  "MRG-CL-187-031":"hyd.standbyPumpNormal",
+  "MRG-CL-187-032":"flight.standbyRudderControl",
+  "MRG-CL-187-033":"flight.standbyRudderControl",
+  "MRG-CL-188-025":"fire.wheelWellDetector",
   "Pitot Static Indicator Captain":"probe.captIndication",
   "Pilot Static Indicator FO":"probe.foIndication",
   "Engine 1 Fuel SOV":"fuel.sparValve1",
@@ -125,6 +229,10 @@
   'Engine 2 Oil Quantity Indication':'engine2.oilQuantityIndicator',
   'Engine 1 Oil Temp Indication':'engine1.oilIndicator',
   'Engine 2 Oil Temp Indication':'engine2.oilIndicator'
+ });
+ const PER_FEED_CB=Object.freeze({
+  'MRG-CL-184-026':{'electronic1@28VDC':'@P18-1~ALL~E3','electronic2@28VDC':'@P6-2~ALL~C2'},
+  'MRG-CL-182-037':{'dc1@28VDC':'flight.autoSlatDC1','dc2@28VDC':'flight.autoSlatDC2'}
  });
  const FAMILY=[
   ['ENGINE_INDICATION',/engines? (?:n1|n2|egt|oil|fuel flow)|avm indication|engine [12] (?:n2|fuel flow|oil)/i],
@@ -222,7 +330,7 @@
    add(tr+'@28VAC','28VAC',feederPower(tr+'Ind28',raw[tr]),[tr+'@115VAC'],'28VAC_FUNCTIONAL_CONVERSION_PROXY');
    add('main'+side+'@28VAC','28VAC',feederPower('main'+side+'Ind28',raw['main'+side]),['main'+side+'@115VAC'],'28VAC_FUNCTIONAL_CONVERSION_PROXY');
    add('electronic'+side+'@115VAC','115VAC',
-    side===2?feederPower('electronic2AC',raw[gn]):raw[gn]??null,[gn+'@115VAC'],'ELECTRONIC_BUS_FUNCTIONAL_PROXY_Generator_Side');
+    side===2?feederPower('electronic2AC',raw[tr]):raw[tr]??null,[tr+'@115VAC'],'MRG_IV6_TRANSFER_BUS_ELECTRONIC_AC');
    add('electronic'+side+'@28VDC','28VDC',
     side===2?feederPower('electronic2DC',raw[dc]):raw[dc]??null,[dc+'@28VDC'],'ELECTRONIC_DC_FUNCTIONAL_PROXY');
   }
@@ -295,7 +403,7 @@
  }
  function project({index,electrical,electricalState=null,mode='CONVENTIONAL',
   pressurization='DCPCS',aircraftModel='737-300',cbAvailable=null,
-  includeAllConfigurations=false,labBusPower=null}={}){
+  includeAllConfigurations=false,labBusPower=null,labEquipmentState=null}={}){
   validate(index);
   if(!['EIS','CONVENTIONAL'].includes(mode)||!['CPCS','DCPCS'].includes(pressurization)||
    !['737-300','737-400','737-500'].includes(aircraftModel))
@@ -333,7 +441,13 @@
    const feed=getBus(buses,row.feedBus,row.feedVoltage,{anyAvailable:row.item==='FMC'});
    const breaker=CB_ITEMS[row.id]||CB_ITEMS[row.item]||null;
    const cbNames=breaker?.split('|')||[];
-   const cbStates=typeof cbAvailable==='function'?cbNames.map(id=>cbAvailable(id)):null;
+   function observedCB(id){
+    if(typeof cbAvailable!=='function')return null;
+    return cbAvailable(id);
+   }
+   const cbStates=typeof cbAvailable==='function'?cbNames.map(observedCB):null;
+   const channelCBs=PER_FEED_CB[row.id];
+   const perFeedCB=channelCBs?Object.fromEntries(Object.entries(channelCBs).map(([key,id])=>[key,{id,closed:observedCB(id)}])):null;
    const cbOpen=cbStates?.includes(false)===true;
    const cbUnknown=cbStates?.some(x=>x!==true&&x!==false)===true;
    const cbPartial=Boolean(cbStates?.includes(false)&&cbStates?.includes(true));
@@ -342,6 +456,7 @@
    let state=!installed?'NOT_INSTALLED':
     cbOpen&&!cbPartial?'OFF':
     cbPartial&&feed.powerStatus==='NORMAL'?'DEGRADED':
+    cbUnknown&&feed.powerStatus==='NORMAL'?'UNKNOWN':
     feed.powerStatus;
    const unresolvedOption=row.applicability==='EQUIPMENT_OPTION'&&
     /as installed|rain repellent/i.test(row.item);
@@ -360,7 +475,7 @@
     busKeys:feed.busIds,powerState:state,
     canOperate:state==='NORMAL'?true:state==='OFF'||state==='NOT_INSTALLED'?false:null,
     requiredCBs:cbNames,cbState:!breaker?'NOT_MAPPED':cbPartial?'PARTIAL_OPEN':cbOpen?'OPEN':cbUnknown?'UNKNOWN':cbStates?'CLOSED':'NOT_OBSERVED',
-    source:{reference:'MRG IV.6',printedPage:row.printedPage,
+    perFeedCB,source:{reference:'MRG IV.6',printedPage:row.printedPage,
      sourceConfidence:row.sourceConfidence,genericClassic:true},
     impact:state==='NORMAL'?'ELECTRICAL_FUNCTION_AVAILABLE':
      state==='OFF'?consequence(type):state==='DEGRADED'?'SOME_CHANNELS_AVAILABLE':
@@ -374,6 +489,51 @@
    consumers[row.id]=entry;tally[state]++;
    if(!systems[group])systems[group]={id:group,consumerIds:[],counts:{NORMAL:0,OFF:0,DEGRADED:0,UNKNOWN:0,NOT_INSTALLED:0}};
    systems[group].consumerIds.push(row.id);systems[group].counts[state]++;
+  }
+  const supplements=[];
+  const trDefs=[['TR1','transfer1','electrical.tr1'],['TR2','transfer2','electrical.tr2'],['TR3','main2','electrical.tr3']];
+  function extra({id,name,bus,voltage,cbId,role='EQUIPMENT',group='ELECTRICAL',basis,installed=true,explicit=null,detail='',virtual=false,cbOverride=undefined}){
+   const feed=getBus(buses,bus,voltage);
+   const closed=cbOverride!==undefined?cbOverride:typeof cbAvailable==='function'?cbAvailable(cbId):null;
+   const state=!installed?'NOT_INSTALLED':feed.sourceStatus===false||closed===false||explicit===false?'OFF':
+    feed.sourceStatus===true&&explicit!==false&&(closed===true||typeof cbAvailable!=='function'&&labBusPower!==null)?'NORMAL':
+    explicit===true&&feed.sourceStatus===true&&closed===true?'NORMAL':'UNKNOWN';
+   const cbState=closed===true?'CLOSED':closed===false?'OPEN':'NOT_OBSERVED';
+   const row={id,name,displayName:name,system:group,role,feedBus:bus,feedVoltage:voltage,busKeys:feed.busIds,
+    powerState:state,canOperate:state==='NORMAL'?true:state==='OFF'||state==='NOT_INSTALLED'?false:null,
+    requiredCBs:[cbId],cbState,source:{reference:basis,printedPage:virtual?'N/A · SIMULATOR CIRCUIT':'N/A · '+basis,sourceConfidence:'SUPPLEMENTAL_REFERENCE',genericClassic:!virtual},
+    impact:state==='NORMAL'?detail+' · ELECTRICAL_FUNCTION_AVAILABLE':state==='OFF'?detail+' · '+consequence(role):
+     state==='NOT_INSTALLED'?'NOT_APPLICABLE_TO_SELECTED_CONFIGURATION':'NO_ASSUMED_EQUIPMENT_RESPONSE',
+    activeCommand:'NOT_OBSERVED',quality:virtual?'INDEPENDENT_APPROVED_TRAINING_CIRCUIT':'GENERIC_CLASSIC_FUNCTIONAL_MODEL',
+    installationStatus:virtual?'TRAINER_ONLY':'GENERAL_CLASSIC_REFERENCE',note:detail};
+   consumers[id]=row;tally[state]++;supplements.push(id);
+   if(!systems[group])systems[group]={id:group,consumerIds:[],counts:{NORMAL:0,OFF:0,DEGRADED:0,UNKNOWN:0,NOT_INSTALLED:0}};
+   systems[group].consumerIds.push(id);systems[group].counts[state]++;
+  }
+  for(const [id,bus,cbId]of trDefs){
+   const destination=id==='TR1'?'DC BUS 1; DC BUS 2 via R9':id==='TR2'?'DC BUS 2; DC BUS 1 via R9':'BATTERY BUS; DC2 diode backup; DC1 via R9';
+   const live=labEquipmentState!==null?labEquipmentState[id]?.operative??null:labBusPower===null?electrical.feed?.tr?.[id]??null:null;
+   extra({id:'ATA24-'+id,name:id+' · 115VAC → 28VDC · '+destination,bus,voltage:'115VAC',cbId,
+    basis:'FCOM 6.20.9–10',explicit:live,detail:destination});
+  }
+  extra({id:'ATA21-CPCS-VALVE-IND',name:'CPCS Outflow Valve Position Indicator [trainer feed] ',bus:'transfer1',voltage:'115VAC',cbId:'press.autoAC',role:'INDICATION',group:'PRESSURIZATION',
+   basis:'FCOM 2.10.12; trainer feed',installed:includeAllConfigurations||pressurization==='CPCS',detail:'LOSS OF SUPPLY: NEEDLE FULL LEFT; VALVE POSITION UNAFFECTED'});
+  // Newly installed P8 simulation circuits are separately identified as virtual.
+  // Read only the existing native owner for breaker state. Never create an
+  // extra physical breaker, or assume a live P8 circuit is powered if absent.
+  const training=[
+   ['ADF.RX','ADF RECEIVER AC','standby','115VAC','AVIONICS'],
+   ['ADF.CTRL','ADF CONTROLLER DC','standby','28VDC','AVIONICS'],
+   ['ADF.LOOP','ADF LOOP','standby','115VAC','AVIONICS'],['ADF.SENSE','ADF SENSE','standby','115VAC','AVIONICS'],
+   ['CARGO.SCU.A','CARGO DETECTION A','dc1','28VDC','FIRE_PROTECTION'],['CARGO.SCU.B','CARGO DETECTION B','dc2','28VDC','FIRE_PROTECTION'],
+   ['CARGO.CCU.A','CARGO SUPPRESSION A','hotBattery','28VDC','FIRE_PROTECTION'],['CARGO.CCU.B','CARGO SUPPRESSION B','hotBattery','28VDC','FIRE_PROTECTION']
+  ];
+  const p8=globalThis.B737P8OwnerV1?.read?.()?.circuitViews??[];
+  for(const [key,label,bus,voltage,group]of training){
+   const id='SIM-P8.'+key,native=p8.find(x=>x.id===id);
+   extra({id,name:label+' [P8 TRAINER ONLY]',bus,voltage,cbId:id,group,basis:'P8 independent training circuit',virtual:true,
+    cbOverride:native?!(native.pulled||native.tripped):labBusPower!==null?true:null,
+    detail:'POWER AVAILABILITY ONLY; NO INSTALLED-AIRFRAME WIRING CLAIM'});
   }
   // Multiple electrical rows can represent BOTH REQUIRED supplies
   // (115VAC + 28VDC electronic equipment) or alternate/dual sources.
@@ -394,7 +554,12 @@
     ?require('./classic-multifeed-topology-v1.js'):null);
   if(!topologyEngine?.resolveDevice)throw Error('Multi-feed authority not loaded');
   for(const [name,entries]of Object.entries(deviceRows)){
-   const specific=topologyEngine.resolveDevice(name,entries,buses);
+   const expanded=entries.flatMap(entry=>entry.perFeedCB?entry.busKeys.map(key=>{
+    const f=entry.perFeedCB[key],closed=f?.closed;
+    return {...entry,busKeys:[key],cbState:closed===true?'CLOSED':closed===false?'OPEN':
+     typeof cbAvailable==='function'?'UNKNOWN':'NOT_OBSERVED'};
+   }):[entry]);
+   const specific=topologyEngine.resolveDevice(name,expanded,buses);
    if(specific){
     devices[name]={name,displayName:entries[0].displayName,
      system:entries[0].system,role:entries[0].role,
@@ -445,10 +610,10 @@
     'NORMAL':states.every(v=>v==='OFF')?'OFF':'UNKNOWN';
   }
   return {schema:SCHEMA,revision:electrical.revision,mode,pressurization,aircraftModel,
-   buses,consumers,devices,systems,branchDevices,includeAllConfigurations,coverage:{...tally,sourceRows:index.rows.length,
+   buses,consumers,devices,systems,branchDevices,includeAllConfigurations,coverage:{...tally,sourceRows:index.rows.length,supplementalRows:supplements.length,totalRows:Object.keys(consumers).length,
     logicalDevices:Object.keys(devices).length,
-    activeRows:index.rows.length-tally.NOT_INSTALLED},
-   assumptions:['GENERATOR_ELECTRONIC_BUS_PROXY','28VAC_TRANSFORMER_NOT_MONITORED',
+    activeRows:Object.keys(consumers).length-tally.NOT_INSTALLED},
+   assumptions:['MRG_TRANSFER_ELECTRONIC_AC_REFERENCE','28VAC_TRANSFORMER_NOT_MONITORED',
     'GENERAL_MRG_NOT_AIRFRAME_WDM','CB_POWER_EFFECT_ONLY_WHEN_MAPPED'],
    sources:{FCOM:'6.20.1-12',MRG:'IV.6 printed pp.182-188',LAN:'ATA 24'},
    sourceOwner:labBusPower===null?'Electrical_V7_READ_ONLY':'ISOLATED_LAB_V7_REFERENCE_ONLY',
@@ -465,5 +630,5 @@
   return {...feed,controlBus,controlVoltage:'28VDC',motorPowered,controlPowered,powered,quality:'MRG_IV6_GENERIC_CLASSIC'};
  }
  return Object.freeze({SCHEMA,BUS_VOLTAGES,MRG_PUMP_FEEDS,CB_ITEMS,
-  validate,defineBuses,getBus,appropriate,project,lookupPump,role,family});
+  PER_FEED_CB,validate,defineBuses,getBus,appropriate,project,lookupPump,role,family});
 });

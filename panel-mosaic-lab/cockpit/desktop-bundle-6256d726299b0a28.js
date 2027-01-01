@@ -618,7 +618,7 @@ function sensed(s,unit,kind){
 }
 // LAN ATA 26-20 figs 29/30. Two independent hot-battery feeds per
 // engine bottle supply the two firing coils. Squib 1/2 selects the engine.
-const liveCB=name=>globalThis.B737UnifiedCB?.available(name)!==false;
+const liveCB=name=>globalThis.B737UnifiedCB?.available(name)===true;
 function feeds(bottle,cb){
  const primary=cb('fire.extinguisher'+bottle);
  return bottle==='APU'?[primary]:[primary,cb('fire.extinguisher'+bottle+'Alternate')];
@@ -890,6 +890,11 @@ function bindPushTest(node,id){
  node.addEventListener('blur',()=>releaseLamp(id));
 }
 let external=null, visualTest=false, attached=false, lastSystemLamps='',lampTestPower=false;
+let p8CargoDemand=null;
+function mergedDerived(){const d=unit?.evaluate();if(!d)return d;const c=p8CargoDemand,cb=win.B737UnifiedCB;return {...d,indications:{...d.indications,FIRE_BELL:d.indications.FIRE_BELL===true||(c?.bell===true&&cb?.available?.('warning.aural')===true),MASTER_FIRE_WARN:d.indications.MASTER_FIRE_WARN===true||(c?.masterFireWarn===true&&cb?.available?.('warning.masterFireControl')===true)}};}
+function setP8CargoDemand(d){const next=d===null?null:typeof d?.bell==='boolean'&&typeof d?.masterFireWarn==='boolean'?{bell:d.bell,masterFireWarn:d.masterFireWarn}:undefined;if(next===undefined)return false;if(JSON.stringify(next)!==JSON.stringify(p8CargoDemand)){p8CargoDemand=next;draw();}return true;}
+function getNativeWarningDemand(){const d=unit?.evaluate()?.indications;return {bell:d?.FIRE_BELL===true,masterFireWarn:d?.MASTER_FIRE_WARN===true};}
+
 const ids=new Set(model.SLOTS.map(s=>s.id));
 function systemIndications(computed=unit?.evaluate()?.indications||{}){
  const out={};
@@ -908,7 +913,7 @@ function visualIndications(live=systemIndications()){
  return out;
 }
 function draw(){
- const state=unit?.getState(),derived=unit?.evaluate();
+ const state=unit?.getState(),derived=mergedDerived();
  const live=systemIndications(derived?.indications),vals=visualIndications(live);
  for(const [id,node] of faceNodes){
   node.dataset.illuminated=String(vals[id]);
@@ -981,7 +986,11 @@ function clearOverrides(){for(const key of Object.keys(overrides))delete overrid
 function advanceClock(){
  if(!clockAt)return;
  const now=performance.now(),dt=Math.max(0,(now-clockAt)/1000);clockAt=now;
- if(dt)unit.dispatch({type:'TICK',seconds:Math.min(30,dt)});
+ if(dt){
+  const before=unit.getState(),next=unit.dispatch({type:'TICK',seconds:Math.min(30,dt)}).state;
+  if(before.engineFire.ENG1!==next.engineFire.ENG1||before.engineFire.ENG2!==next.engineFire.ENG2||before.apuFire!==next.apuFire)
+   win.dispatchEvent(new CustomEvent('b737:ata26-input-change'));
+ }
 }
 function armClock(){
  clearTimeout(clockTimer);
@@ -1038,6 +1047,7 @@ win.addEventListener('b737:cb-state-change',()=>syncPower(true));
 win.addEventListener('b737:fire-protection-state',e=>{if(e.detail?.indications&&typeof e.detail.indications==='object'){external={...e.detail.indications};draw();}});
 if(win.document.readyState==='complete')attach();
 win.B737UnifiedFireLights=Object.freeze({
+ setP8CargoDemand,getNativeWarningDemand,
  mount:attach,
  setIndicators:patch,
  clearOverrides,

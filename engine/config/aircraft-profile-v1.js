@@ -201,7 +201,6 @@
         mode: logical.operatingMode,
         landingAltitudeFt: state.settings?.landingAltitudeFt ?? sensor.landingAltitudeFt,
         standbyCabinAltitudeFt: state.settings?.standbyCabinAltitudeFt,
-        standbyRateTargetFtMin: cpcs&&logical.operatingMode==='STBY'?logical.standbyRateTargetFtMin:undefined,
         cabinTargetFt: logical.outflow?.cabinTargetFt,
         prepressurized: Boolean(logical.prepressQualified),
         cpcsFlowModel:coupledFlow,

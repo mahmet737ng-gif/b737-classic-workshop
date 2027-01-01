@@ -1,4 +1,4 @@
-/* ATA32-GEAR-0006 — B737 Classic landing gear selector and shared indicator state.
+/* ATA32-GEAR-0007 — B737 Classic landing gear selector and shared indicator state.
  * Additive panel control: no protected image, guarded switch or electrical owner is changed.
  * Transit timing and System A pressure cutoff are TRAINING ESTIMATES, not AFM calibration.
  */
@@ -11,7 +11,16 @@
   const doc=root.document,POS=api.core.POS,VISUAL=api.core.VISUAL;
   let state=api.core.initial(),track=null,handle=null,slotCover=null,aux=null,visualGeometry=null,lastPublished='',lastAt=0;
   let flaps=0,radioAltitude=null,ground=null,hydPsi=null,lever1=null,lever2=null,hydraulicInput={},detailPanel=null;
-  let warning=null,gearHorn=false,ticker=0;
+  let warning=null,gearHorn=false,gearHornSince=null,lastHornPower=null,ticker=0;
+  const crewFollower=()=>root.B737CrewAuthorityV1?.isFollower()===true;
+  let crewGear=null,lastGearDetail=null;
+  function validGearFrame(f){
+    const v=f?.state,d=f?.detail,bank=(b,fn)=>b&&Object.keys(b).length===3&&POS.every(k=>fn(b[k]));
+    const bool=x=>typeof x==='boolean',num=x=>Number.isFinite(x)&&x>=0;
+    if(f?.schema!=='B737_HOST_GEAR_V1'||!v||!d||!bool(f.horn)||!bool(f.cutoutEligible)||!['LOW_FLAPS','FLAPS15_ASYMMETRIC'].includes(f.band)||!['UP','OFF','DN'].includes(v.lever)||![null,'UP','DOWN'].includes(v.target)||
+      !bank(v.gear,x=>['UP','DOWN','TRANSIT','UNSAFE'].includes(x))||!bank(v.progress,x=>num(x)&&x<=1)||!bank(v.elapsed,x=>num(x)&&x<=1e8)||!bank(v.uplock,bool)||!bank(v.downlock,bool)||!bank(v.manual,bool)||!bank(v.fault,x=>['NONE','JAM','UPLOCK_FAIL','DOWNLOCK_FAIL'].includes(x))||!bank(v.direction,x=>x===null||['EXTENDING','RETRACTING'].includes(x)))return false;
+    return d.lever===v.lever&&d.main&&d.auxiliaryOverhead&&d.hydraulic&&JSON.stringify(d.gear)===JSON.stringify(v.gear);
+  }
   const safeNumber=v=>Number.isFinite(v)?v:null;
   const emit=(name,detail)=>root.dispatchEvent(new root.CustomEvent(name,{detail}));
   const sprite=new URL('./assets/landing-gear-classic-3state.webp?v=ATA32-FRONT-01',doc.currentScript?.src||root.location.href).href;
@@ -19,11 +28,19 @@
   // to this same source of truth, never to a separate visual-test state.
 
   function source(){
+    if(crewFollower()&&crewGear)return hydraulicInput;
     const live=root.B737ISNCockpitV1?.getECUState?.();
     const scenario=root.B737UnifiedFlightScenarioV1;
     const scene=scenario?.getDiagnostics?.()?.active===true?scenario.getState?.():null;
     if(typeof scene?.airborne==='boolean')ground=!scene.airborne;
     else if(typeof live?.aircraft?.onGround==='boolean')ground=live.aircraft.onGround;
+    if(scene)radioAltitude=safeNumber(scene.radioAltitudeFt);
+    // Same physical trailing-edge flap owner as the takeoff-configuration
+    // warning. Read current actual position, never the selected flap lever.
+    const le=root.B737Final10ApproachPresetV1?.getLiveFlapOwnerState?.()??
+      root.B737LEDevicesUnifiedLink?.getState?.();
+    const actualTe=safeNumber(le?.projection?.tePosition??le?.actualTe);
+    if(actualTe!==null&&actualTe>=0&&actualTe<=40)flaps=actualTe;
     const hyd=root.B737HydraulicNeedleSourceV1?.getHydraulicState?.();
     hydPsi=safeNumber(hyd?.pressurePsi?.A);
     const hydB=safeNumber(hyd?.pressurePsi?.B),n2=safeNumber(live?.engines?.engine1?.n2Percent);
@@ -36,8 +53,25 @@
     return hydraulicInput;
   }
 
+  function hornPowered(){
+    // MRG Classic 737 IV.6 p175 (PDF184): LANDING GEAR AURAL WARNING
+    // receives Battery Bus power. The generic MRG position P6-3 D18
+    // conflicts with the installed PITOT STATIC IND CAPT socket, so no
+    // unverified breaker/latch alias is used for this independent horn.
+    if(root.B737UnifiedBusFailureInjectionV1?.live?.isUnavailable?.('battery','28VDC')===true)return false;
+    const live=root.B737UnifiedBusConsumerLiveV1?.getBus?.('battery','28VDC')?.powered;
+    if(typeof live==='boolean')return live;
+    const electrical=root.B737UnifiedElectricalLive?.snapshot?.()?.nodes?.BATTERY_BUS?.powered;
+    if(typeof electrical==='boolean')return electrical;
+    const isn=root.B737ISNCockpitV1?.getState?.()?.state?.electrical?.bus?.battery;
+    return isn===true; // Unverified/unknown feed cannot energize the horn.
+  }
+
   function hornState(){
+    if(crewFollower())return crewGear?.horn??false;
     if(!root.B737WarningEngine?.WarningEngine)return false;
+    const powered=hornPowered();lastHornPower=powered;
+    if(!powered){warning=null;return false;}
     if(!warning){
       const family=root.B737AircraftProfileV1?.getState?.()?.aircraftFamily||
         root.B737AircraftSettings?.getState?.()?.aircraftFamily||'B737-300';
@@ -46,7 +80,7 @@
       });
     }
     const output=warning.update({
-      gearDownLocked:POS.every(id=>state.gear[id]==='DOWN'),
+      gearDownLocked:POS.every(id=>state.gear[id]==='DOWN'&&state.downlock[id]===true),
       onGround:ground!==false,flaps:flaps,
       thrustLever1Angle:lever1??45,thrustLever2Angle:lever2??45,
       radioAltitudeFt:radioAltitude
@@ -55,8 +89,30 @@
   }
   function sound(on){
     if(on===gearHorn)return;
-    gearHorn=on;
-    emit('b737:landing-gear-horn',{active:on,asset:'gearHorn',source:'WARNING_ENGINE_FCOM15',audio:'MUTED_PENDING_ACCURATE_RECORDING'});
+    gearHorn=on;gearHornSince=on?Date.now():null;
+    emit('b737:landing-gear-horn',{active:on,asset:'gearHorn',source:'WARNING_ENGINE_FCOM15',audio:'STEADY_TRAINING_TONE'});
+  }
+
+  // This is a landing-gear-only momentary reset, not a master warning mute.
+  // WarningEngine already owns the FCOM flap/thrust/RA eligibility and rearms
+  // on a lost condition or a non-cutout warning. Sample the live inputs BEFORE
+  // pressing so stale eligibility cannot silence a newly non-cutout condition.
+  function cutoutHorn(opts={}){
+    if(crewFollower()){
+      if(!crewGear?.horn||!crewGear.cutoutEligible)return {accepted:false,reason:'HOST_WARNING_NOT_CUTOUT_ELIGIBLE',active:crewGear?.horn===true};
+      emit('b737:crew-gear-horn-intent',{band:crewGear.band});return {accepted:false,reason:'HOST_COMMAND_PENDING',active:true};
+    }
+    source();sound(hornState());
+    if(!gearHorn)return {accepted:false,reason:'NO_ACTIVE_GEAR_WARNING',active:false};
+    if(warning?.lastGearCutoutEligible!==true)return {accepted:false,reason:'NON_CUTOUT_GEAR_WARNING',active:true};
+    const band=flaps===15?'FLAPS15_ASYMMETRIC':'LOW_FLAPS';
+    // Shared reset is a fresh, band-specific pulse. Never latch a reset from
+    // an old warning episode, late join or another flap-warning category.
+    if(opts.expectedBand&&opts.expectedBand!==band||
+       Number.isFinite(opts.maxEpisodeStartMs)&&(!Number.isFinite(gearHornSince)||gearHornSince>opts.maxEpisodeStartMs))
+      return {accepted:false,reason:'STALE_GEAR_WARNING_RESET',active:true,band};
+    warning.cutoutGear();sound(hornState());
+    return {accepted:!gearHorn,reason:gearHorn?'NON_CUTOUT_GEAR_WARNING':'GEAR_HORN_CUTOUT',active:gearHorn,band};
   }
 
   // Mechanical schematic, not CAD dimensions. Nose side view retracts forward;
@@ -105,18 +161,19 @@
     }
     const indicationPowered=root.B737UnifiedCB?.gearIndicationPower?.()===true;
     const latchWarningPowered=root.B737UnifiedCB?.gearLatchWarningPower?.()!==false;
-    const l=api.core.lamps(state,{indicationPowered,latchWarningPowered,onGround:ground,radioAltitudeFt:radioAltitude,thrustIdle:lever1!==null&&lever2!==null&&(lever1<=10||lever2<=10)});
+    const l=crewFollower()&&crewGear?{main:crewGear.detail.main,auxiliary:crewGear.detail.auxiliaryOverhead}:api.core.lamps(state,{indicationPowered,latchWarningPowered,onGround:ground,radioAltitudeFt:radioAltitude,thrustIdle:lever1!==null&&lever2!==null&&(lever1<=10||lever2<=10)});
     if(aux){
       for(const id of POS){const el=aux.querySelector('[data-aux-gear="'+id+'"]');
         if(el){el.dataset.on=String(l.auxiliary[id]);el.setAttribute('aria-label',id+' landing gear down locked '+l.auxiliary[id]);}}
     }
-    const detail={schema:'ATA32-GEAR-0006',lever:state.lever,gear:{...state.gear},
+    const detail=crewFollower()&&crewGear?crewGear.detail:{schema:'ATA32-GEAR-0007',lever:state.lever,gear:{...state.gear},
       selectedTarget:state.target,systemAPsi:hydPsi,onGround:ground,
       progress:{...state.progress},uplock:{...state.uplock},downlock:{...state.downlock},manual:{...state.manual},fault:{...state.fault},direction:{...state.direction},
       configuration:api.core.configuration(state),hydraulic:api.core.hydraulic(state,hydraulicInput),
       normalHydraulicAvailable:Number.isFinite(hydPsi)?hydPsi>=api.core.HYD_MIN_PSI:null,
       nominalCycleSeconds:api.core.NOMINAL_CYCLE_SEC,
       main:l.main,auxiliaryOverhead:l.auxiliary,limitations:['TRAINING_TRANSIT_TIMING','AFT_OVERHEAD_GEOMETRY_UNVERIFIED']};
+    lastGearDetail=detail;
     if(detailPanel&&doc.body.classList.contains('side-open')){drawGear();const h=detail.hydraulic;detailPanel.querySelector('[data-gear-source]').textContent='LEVER '+state.lever+' · '+h.source+' · '+(h.pressure??'—')+' PSI';
       for(const id of POS){const row=detailPanel.querySelector('[data-gear-row="'+id+'"]');row.querySelector('progress').value=state.progress[id]*100;row.querySelector('[data-lock]').textContent=state.gear[id]+' / '+(state.uplock[id]?'UPLOCK':state.downlock[id]?'DOWNLOCK':'UNLOCKED')+(state.manual[id]?' / MANUAL':'');}}
     const signature=JSON.stringify({indicationPowered,latchWarningPowered,lever:state.lever,gear:state.gear,target:state.target,progress:Object.values(state.progress).map(x=>Math.round(x*100)),manual:state.manual,fault:state.fault,onGround:ground,source:detail.hydraulic.source,hydraulicAvailable:detail.hydraulic.available,main:l.main});
@@ -141,6 +198,7 @@
     frame?.contentWindow?.postMessage({type:'b737:cockpit-command',action:'landing-gear-indicator-snapshot',detail},root.location.origin);
   }
   function advance(){
+    if(crewFollower()){if(ticker){root.clearInterval(ticker);ticker=0;lastAt=0;}return;}
     source();
     const now=root.performance.now(),seconds=lastAt?Math.min(0.3,(now-lastAt)/1000):0;
     lastAt=now;
@@ -152,10 +210,12 @@
     if(!active&&ticker){root.clearInterval(ticker);ticker=0;lastAt=0;}
   }
   function run(){
+    if(crewFollower())return;
     if(!ticker){lastAt=0;ticker=root.setInterval(advance,125);}
     advance();
   }
   function select(position,opts={}){
+    if(crewFollower()){emit('b737:landing-gear-command',{position,lockOverride:opts.lockOverride===true});return true;}
     const info=source();
     const next=api.core.select(state,position,{...info,lockOverride:opts.lockOverride===true});
     if(next.lastReject){emit('b737:landing-gear-selection-rejected',{position,reason:next.lastReject});return false;}
@@ -166,8 +226,9 @@
     emit('b737:landing-gear-command',{position,lockOverride:opts.lockOverride===true});
     return true;
   }
-  function manualRelease(id){const next=api.core.manualRelease(state,id,source());if(next.lastReject){emit('b737:landing-gear-selection-rejected',{position:id,reason:next.lastReject});return false;}state=next;run();publish(true);return true;}
-  function setFault(id,fault){state=api.core.setFault(state,id,fault);run();publish(true);return true;}
+  function manualRelease(id){if(crewFollower()){emit('b737:landing-gear-manual-intent',{id,pulled:true});return true;}const next=api.core.manualRelease(state,id,source());if(next.lastReject){emit('b737:landing-gear-selection-rejected',{position:id,reason:next.lastReject});return false;}state=next;run();publish(true);emit('b737:landing-gear-manual-intent',{id,pulled:true});return true;}
+  function stowManual(id){if(crewFollower()){emit('b737:landing-gear-manual-intent',{id,pulled:false});return true;}state=api.core.stowManual(state,id);if(api.core.movable(state,source()))run();publish(true);emit('b737:landing-gear-manual-intent',{id,pulled:false});return true;}
+  function setFault(id,fault){if(crewFollower())return true;state=api.core.setFault(state,id,fault);run();publish(true);return true;}
   function refreshVisual(){
     if(!track||!handle)return false;
     const conventional=doc.documentElement.dataset.engineIndication==='CONVENTIONAL';
@@ -222,15 +283,15 @@
       const style=doc.createElement('style');style.textContent='#b737GearAftIndicatorStatus [data-on="true"]{background:#135934;color:#a5ffc7!important;box-shadow:0 0 10px #29e67c77}';
       section.append(style);inspector.append(section);aux=section;
       const panel=doc.createElement('section');panel.id='b737GearSystemStatus';panel.style.cssText='padding:12px;margin:12px 0;border:1px solid #576c5b;border-radius:8px';
-      panel.innerHTML='<h3>ATA32 · LANDING GEAR SYSTEM</h3><canvas width="1520" height="620" data-gear-mechanism aria-label="Animated nose gear side view and main gear front view" style="width:100%;height:auto;display:block;border-radius:6px"></canvas><p data-gear-source></p>'+POS.map(id=>'<div data-gear-row="'+id+'" style="margin:8px 0"><b>'+id.toUpperCase()+' GEAR</b> <span data-lock></span><progress max="100" value="100" style="display:block;width:100%"></progress><button type="button" data-release="'+id+'">MANUAL RELEASE</button> <select aria-label="'+id+' gear instructor fault" data-fault="'+id+'"><option>NONE</option><option>JAM</option><option>UPLOCK_FAIL</option><option>DOWNLOCK_FAIL</option></select></div>').join('')+'<button type="button" data-manual-reset>Instructor reset manual release</button> <button type="button" data-override>Instructor lever lock override UP</button><small style="display:block;margin-top:8px">Training system schematic/status; manual controls here are not physical cockpit handle geometry.</small><p data-gear-reject role="status"></p>';
+      panel.innerHTML='<h3>ATA32 · LANDING GEAR SYSTEM</h3><canvas width="1520" height="620" data-gear-mechanism aria-label="Animated nose gear side view and main gear front view" style="width:100%;height:auto;display:block;border-radius:6px"></canvas><p data-gear-source></p>'+POS.map(id=>'<div data-gear-row="'+id+'" style="margin:8px 0"><b>'+id.toUpperCase()+' GEAR</b> <span data-lock></span><progress max="100" value="100" style="display:block;width:100%"></progress><button type="button" data-release="'+id+'">MANUAL RELEASE / STOW</button> <select aria-label="'+id+' gear instructor fault" data-fault="'+id+'"><option>NONE</option><option>JAM</option><option>UPLOCK_FAIL</option><option>DOWNLOCK_FAIL</option></select></div>').join('')+'<button type="button" data-manual-reset>Instructor reset manual release</button> <button type="button" data-override>Instructor lever lock override UP</button><small style="display:block;margin-top:8px">Training system schematic/status; manual controls here are not physical cockpit handle geometry.</small><p data-gear-reject role="status"></p>';
       inspector.append(panel);detailPanel=panel;
       doc.getElementById('inspectorToggle')?.addEventListener('click',()=>root.requestAnimationFrame(()=>publish()));
-      for(const el of panel.querySelectorAll('[data-release]'))el.addEventListener('click',()=>manualRelease(el.dataset.release));for(const el of panel.querySelectorAll('[data-fault]'))el.addEventListener('change',()=>setFault(el.dataset.fault,el.value));panel.querySelector('[data-manual-reset]').addEventListener('click',()=>{state=api.core.resetManual(state);publish(true);});panel.querySelector('[data-override]').addEventListener('click',()=>select('UP',{lockOverride:true}));root.addEventListener('b737:landing-gear-selection-rejected',e=>{panel.querySelector('[data-gear-reject]').textContent=e.detail?.reason||'';});
+      for(const el of panel.querySelectorAll('[data-release]'))el.addEventListener('click',()=>state.manual[el.dataset.release]?stowManual(el.dataset.release):manualRelease(el.dataset.release));for(const el of panel.querySelectorAll('[data-fault]'))el.addEventListener('change',()=>setFault(el.dataset.fault,el.value));panel.querySelector('[data-manual-reset]').addEventListener('click',()=>{state=api.core.resetManual(state);publish(true);});panel.querySelector('[data-override]').addEventListener('click',()=>select('UP',{lockOverride:true}));root.addEventListener('b737:landing-gear-selection-rejected',e=>{panel.querySelector('[data-gear-reject]').textContent=e.detail?.reason||'';});
     }
-    emit('b737:landing-gear-mounted',{source:'FO_INNER_PANEL',graphic:'3STATE_WHEEL_HANDLE',version:'ATA32-GEAR-0006'});
+    emit('b737:landing-gear-mounted',{source:'FO_INNER_PANEL',graphic:'3STATE_WHEEL_HANDLE',version:'ATA32-GEAR-0007'});
     publish(true);return true;
   }
-  for(const name of ['b737:cb-state-change','b737:electrical-distribution-changed','b737:electrical-owner-ready','b737:bus-failure-injection-changed','b737:bus-consumer-snapshot','b737:indication-failure-changed'])root.addEventListener(name,()=>publish());
+  for(const name of ['b737:cb-state-change','b737:electrical-distribution-changed','b737:electrical-owner-ready','b737:bus-failure-injection-changed','b737:bus-consumer-snapshot','b737:indication-failure-changed'])root.addEventListener(name,()=>{if(lastHornPower!==hornPowered()){source();sound(hornState());}publish();});
   root.addEventListener('b737:ata29-physical-change',()=>{source();if(state.target&&POS.some(id=>state.gear[id]!==state.target))run();publish();});
   root.addEventListener('b737:cockpit-mounted',mount);
   root.addEventListener('b737:engine-indication-view',mount);
@@ -252,24 +313,32 @@
     if(Number.isFinite(n)&&n>=0&&n<=40){flaps=n;sound(hornState());}
   });
   root.addEventListener('b737:sixpack-acknowledge',()=>{}); // MC must never silence a gear horn.
-  root.addEventListener('b737:landing-gear-horn-cutout-request',()=>{
-    warning?.cutoutGear?.();sound(hornState());
-  });
+  root.addEventListener('b737:landing-gear-horn-cutout-request',cutoutHorn);
+  // A new training scenario begins with the warning circuit reset. Ordinary
+  // telemetry and pilot control changes continue through the native latch.
+  root.addEventListener('b737:flight-scenario-loaded',()=>{warning=null;source();sound(hornState());});
+  root.addEventListener('b737:flight-scenario-stopped',()=>{warning=null;source();sound(hornState());});
   root.B737LandingGearUnifiedV1=Object.freeze({
     settleQrh(){
+      if(crewFollower())return;
       const f=root.B737UnifiedFlightScenarioV1;
       if(!f?.getDiagnostics().paused||!f.getState()?.airborne)return;
       source();
       for(let n=0;n<40&&api.core.movable(state,hydraulicInput);n++)
         state=api.core.step(state,.25,hydraulicInput);
       publish(true);
-    },select,manualRelease,setFault,getState:()=>({...JSON.parse(JSON.stringify(state)),pressureA:hydPsi,onGround:ground,horn:gearHorn,configuration:api.core.configuration(state),hydraulic:api.core.hydraulic(state,hydraulicInput)}),
-    cutoutHorn:()=>{warning?.cutoutGear?.();sound(hornState());},
-    refresh:()=>{source();publish(true);return api.core.lamps(state,{indicationPowered:root.B737UnifiedCB?.gearIndicationPower?.()===true,latchWarningPowered:root.B737UnifiedCB?.gearLatchWarningPower?.()!==false});},
+    },select,manualRelease,stowManual,setFault,getState:()=>({...JSON.parse(JSON.stringify(state)),pressureA:hydPsi,onGround:ground,horn:gearHorn,configuration:api.core.configuration(state),hydraulic:crewFollower()&&crewGear?JSON.parse(JSON.stringify(crewGear.detail.hydraulic)):api.core.hydraulic(state,hydraulicInput)}),
+    cutoutHorn,
+    readCrewState(){if(crewFollower()||!lastGearDetail)return null;return JSON.parse(JSON.stringify({schema:'B737_HOST_GEAR_V1',state,detail:lastGearDetail,horn:gearHorn,cutoutEligible:warning?.lastGearCutoutEligible===true,band:flaps===15?'FLAPS15_ASYMMETRIC':'LOW_FLAPS'}));},
+    applyCrewState(f){if(!crewFollower()||!validGearFrame(f))return false;
+      if(ticker){root.clearInterval(ticker);ticker=0;lastAt=0;}
+      crewGear=JSON.parse(JSON.stringify(f));state=crewGear.state;ground=crewGear.detail.onGround;hydPsi=crewGear.detail.systemAPsi;
+      sound(crewGear.horn);publish(true);return true;},
+    refresh:()=>{source();publish(true);return crewFollower()&&crewGear?{main:crewGear.detail.main,auxiliary:crewGear.detail.auxiliaryOverhead}:api.core.lamps(state,{indicationPowered:root.B737UnifiedCB?.gearIndicationPower?.()===true,latchWarningPowered:root.B737UnifiedCB?.gearLatchWarningPower?.()!==false});},
     getSpriteUrl:()=>sprite,getVisualSpec:()=>VISUAL,
     getActiveVisualGeometry:()=>visualGeometry?{...visualGeometry}:null,
     getNominalCycleSeconds:()=>api.core.NOMINAL_CYCLE_SEC,
-    version:'ATA32-GEAR-0006'
+    version:'ATA32-GEAR-0007'
   });
   root.setTimeout(mount,250);
 })(typeof window!=='undefined'?window:globalThis,function(){
@@ -321,13 +390,33 @@
     if(lever==='UP'&&info.onGround!==false&&info.lockOverride!==true)return {...s,lastReject:'GROUND_SAFETY_INTERLOCK'};
     if(lever==='UP'&&POS.some(id=>s.manual[id]))return {...s,lastReject:'MANUAL_RELEASE_ACTIVE'};
     const target=lever==='UP'?'UP':lever==='DN'?'DOWN':null;
-    return {...s,lever,target,lastReject:null};
+    // FCOM 14.10.2 / 14.20.2: OFF isolates hydraulics, not the mechanical locks.
+    // In this airborne trainer an unlocked gear interrupted in transit may
+    // extend by gravity/air loads; a locked gear is never released by OFF.
+    const direction={...s.direction};
+    if(lever==='OFF'&&info.onGround===false){
+      for(const id of POS)if(!s.uplock[id]&&!s.downlock[id]&&s.progress[id]<1&&s.fault[id]!=='JAM')direction[id]='EXTENDING';
+    }
+    return {...s,lever,target,direction,lastReject:null};
   }
   function manualRelease(s,id,info={}){
     if(!POS.includes(id))throw Error('Invalid gear');
-    if(!['OFF','DN'].includes(s.lever))return {...s,lastReject:'SELECT_OFF_OR_DN_FOR_MANUAL_EXTENSION'};
+    if(s.lever!=='OFF')return {...s,lastReject:'SELECT_OFF_FOR_MANUAL_EXTENSION'};
     if(info.onGround!==false)return {...s,lastReject:'MANUAL_EXTENSION_AIRBORNE_TRAINING_ONLY'};
-    return {...s,manual:{...s.manual,[id]:true},lastReject:null};
+    // Releasing each uplock is a separate mechanical action, independent of
+    // electrical/hydraulic pressure. A genuine jam still prevents movement.
+    const n={...s,manual:{...s.manual,[id]:true},uplock:{...s.uplock},gear:{...s.gear},direction:{...s.direction},lastReject:null};
+    if(!n.downlock[id]&&n.fault[id]!=='JAM'){
+      if(n.uplock[id]){n.uplock[id]=false;n.gear[id]='UNSAFE';}
+      if(n.progress[id]<1)n.direction[id]='EXTENDING';
+    }
+    return n;
+  }
+  function stowManual(s,id){
+    if(!POS.includes(id))throw Error('Invalid gear');
+    // Stowing a handle does not re-engage an uplock; a released/in-transit
+    // gear continues gravity extension with OFF selected.
+    return {...s,manual:{...s.manual,[id]:false},lastReject:null};
   }
   function setFault(s,id,fault){
     if(!POS.includes(id)||!['NONE','JAM','UPLOCK_FAIL','DOWNLOCK_FAIL'].includes(fault))throw Error('Invalid gear fault');
@@ -348,28 +437,37 @@
     const pressure=s.lever==='OFF'?0:lgtu?b:a;
     return {systemA:a,systemB:b,lgtu,pressure,source:s.lever==='OFF'?'ISOLATED':lgtu?'B_LGTU':a===null?'UNKNOWN':'A',available:pressure!==null&&pressure>=HYD_MIN_PSI};
   }
+  function motion(s,id,input,h=hydraulic(s,input)){
+    const airborne=typeof input==='object'&&input?.onGround===false;
+    const unlocked=!s.uplock[id]&&!s.downlock[id];
+    const gravity=s.lever==='OFF'&&(s.manual[id]||airborne&&unlocked);
+    const goal=s.manual[id]||gravity?1:s.target==='UP'?0:s.target==='DOWN'?1:null;
+    const locked=goal===0?s.uplock[id]:goal===1?s.downlock[id]:false;
+    const p=s.progress[id];
+    const available=goal!==null&&!locked&&s.fault[id]!=='JAM'&&(gravity||s.manual[id]||h.available)&&Math.abs(goal-p)>1e-6;
+    return {goal,gravity:gravity||s.manual[id],available};
+  }
   function step(s,dt,input){
     if(!Number.isFinite(dt)||dt<0)throw Error('Valid elapsed seconds required');
     if(!dt)return s;
     const h=hydraulic(s,input),n={...s,gear:{...s.gear},progress:{...s.progress},elapsed:{...s.elapsed},uplock:{...s.uplock},downlock:{...s.downlock},direction:{...s.direction}};
     for(const id of POS){
-      const manual=s.manual[id],goal=manual?1:s.target==='UP'?0:s.target==='DOWN'?1:null;
-      const p=s.progress[id],locked=goal===0?s.uplock[id]:goal===1?s.downlock[id]:false;
-      if(goal===null||locked||s.fault[id]==='JAM'||(!manual&&!h.available))continue;
+      const m=motion(s,id,input,h),goal=m.goal,p=s.progress[id];
+      if(!m.available)continue;
       if(goal===0&&s.fault[id]==='DOWNLOCK_FAIL'&&p===1&&s.downlock[id])continue;
-      const next=Math.max(0,Math.min(1,p+Math.sign(goal-p)*Math.min(Math.abs(goal-p),dt/(manual?NOMINAL_CYCLE_SEC[id]*1.3:NOMINAL_CYCLE_SEC[id]))));
+      const next=Math.max(0,Math.min(1,p+Math.sign(goal-p)*Math.min(Math.abs(goal-p),dt/(m.gravity?NOMINAL_CYCLE_SEC[id]*1.3:NOMINAL_CYCLE_SEC[id]))));
       n.progress[id]=next;n.direction[id]=goal===1?'EXTENDING':'RETRACTING';
       n.uplock[id]=next<=1e-6&&s.fault[id]!=='UPLOCK_FAIL';
       n.downlock[id]=next>=1-1e-6&&s.fault[id]!=='DOWNLOCK_FAIL';
       n.gear[id]=n.uplock[id]?'UP':n.downlock[id]?'DOWN':next<=1e-6||next>=1-1e-6?'UNSAFE':'TRANSIT';
-      n.elapsed[id]=locked?0:(n.elapsed[id]||0)+dt;
+      n.elapsed[id]=(n.elapsed[id]||0)+dt;
       if(n.uplock[id]||n.downlock[id])n.direction[id]=null;
     }
     return n;
   }
   function movable(s,input){
     const h=hydraulic(s,input);
-    return POS.some(id=>s.fault[id]!=='JAM'&&((s.manual[id]&&!s.downlock[id]&&s.progress[id]<1)||(h.available&&s.target==='UP'&&s.progress[id]>0)||(h.available&&s.target==='DOWN'&&s.progress[id]<1)));
+    return POS.some(id=>motion(s,id,input,h).available);
   }
   function configuration(s){
     if(POS.every(id=>s.downlock[id]))return 'DOWN';
@@ -386,5 +484,5 @@
     })),
     auxiliary:Object.fromEntries(POS.map(id=>[id,flight.indicationPowered!==false&&s.downlock[id]]))
   });
-  return {core:Object.freeze({POS,VISUAL,CONV_VISUAL,HYD_MIN_PSI,NOMINAL_CYCLE_SEC,detentAtY,eisGeometry,conventionalGeometry,detentAtVisualY,initial,select,step,lamps,hydraulic,movable,configuration,manualRelease,resetManual,setFault})};
+  return {core:Object.freeze({POS,VISUAL,CONV_VISUAL,HYD_MIN_PSI,NOMINAL_CYCLE_SEC,detentAtY,eisGeometry,conventionalGeometry,detentAtVisualY,initial,select,step,lamps,hydraulic,movable,configuration,manualRelease,stowManual,resetManual,setFault})};
 });

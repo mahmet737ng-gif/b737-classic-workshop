@@ -70,6 +70,96 @@ function notify(c,status,action,previous=null,triggeredEffect=null){
  window.dispatchEvent(new CustomEvent('b737:guard-changed',{detail}));
  try{if(window.parent&&window.parent!==window)window.parent.dispatchEvent(new CustomEvent('b737:guard-changed',{detail}))}catch{}
 }
+/* OH14 live guard owner: uses the already mounted three-detent switch and
+ * the native hinge input. No bitmap changes or independent electrical state. */
+function createOH14LiveGuardBridge(doc,win,notifyActual){
+ const ID='emergency-exit-lights',ARM='ARMED',valid=['OFF',ARM,'ON'];
+ let pending=null,previousCover=null,lastScenario=null;
+ const real=()=>{
+  const holder=doc.querySelector('.oh14-top-hinge-guard');
+  const hood=holder?.querySelector('.oh14-top-hinge-lid');
+  const lever=holder?.querySelector('.oh14-lever-hit');
+  const api=win.B737OverheadToggles;
+  return holder&&hood&&lever&&api?{holder,hood,lever,api}:null;
+ };
+ const get=()=>{
+  const r=real();if(!r)return null;
+  const value=r.api.getState()[ID],closed=r.holder.dataset.cover==='closed';
+  return valid.includes(value)?{value,closed,closeTarget:ARM,effects:{}}:null;
+ };
+ function actualValue(value){
+  const r=real();if(!r||!valid.includes(value))return false;
+  if(r.api.getState()[ID]===value)return true;
+  if(r.holder.dataset.cover==='open'&&typeof r.lever._selectPrintedDetent==='function')r.lever._selectPrintedDetent(value);
+  else if(value===ARM)r.api.setCrewSwitch?.(ID,ARM);
+  return r.api.getState()[ID]===value;
+ }
+ function set(value,closed){
+  if(!valid.includes(value))return false;
+  let r=real();if(!r)return false;
+  if(closed){
+   // Guarantee ARMED BEFORE a native lid closure, even when called by the
+   // scenario owner. The native switch engine sends its usual system event.
+   if(!actualValue(ARM))return false;
+   if(r.holder.dataset.cover!=='closed')r.hood.click();
+   return get()?.closed===true&&get()?.value===ARM;
+  }
+  if(r.holder.dataset.cover==='closed')r.hood.click();
+  return get()?.closed===false&&actualValue(value);
+ }
+ function beforeCover(e){
+  const r=real();if(!r||!r.hood.contains(e.target))return;
+  const closing=r.holder.dataset.cover==='open'&&(e.type==='click'||e.type==='keydown'&&e.key==='Escape');
+  if(closing&&!actualValue(ARM)){e.preventDefault();e.stopImmediatePropagation();}
+ }
+ doc.addEventListener('click',beforeCover,true);
+ doc.addEventListener('keydown',beforeCover,true);
+ function applyPending(){
+  if(!pending||!real())return;
+  const p=pending;pending=null;
+  if(!set(p.value,p.closed))pending=p;
+ }
+ function nativeCoverChanged(){
+  const cur=get();
+  if(cur){
+   if(previousCover!==null&&previousCover!==cur.closed)notifyActual(cur,cur.closed?'close':'open');
+   previousCover=cur.closed;
+  }
+  // Native holder mounts and publishes the cover event before its native
+  // switch API is exported. Run only pending work after the mount completes.
+  if(pending)queueMicrotask(applyPending);
+ }
+ win.addEventListener('b737:oh14-cover-change',nativeCoverChanged);
+ const preset=value=>{
+  if(typeof value!=='string'||!value.trim())return;
+  const cold=value.trim().toUpperCase().replace(/[^A-Z]+/g,'_')==='COLD_DARK';
+  pending={value:cold?'OFF':ARM,closed:!cold};
+  applyPending();
+ };
+ // Parent is the trusted same-origin scenario owner. No dependency on a
+ // manually selected tab, current voltage, or continuously published physics.
+ try{
+  const owner=win.parent&&win.parent!==win?win.parent:null;
+  if(owner){
+   owner.addEventListener('b737:aircraft-general-state',e=>preset(e.detail?.state));
+   owner.addEventListener('b737:flight-scenario-loaded',e=>preset(e.detail?.preset));
+   owner.addEventListener('b737:flight-scenario-state',e=>{
+    const f=e.detail;if(!f?.preset)return;
+    const key=[f.icao,f.runway,f.preset].join('|');
+    if(key!==lastScenario){lastScenario=key;preset(f.preset);}
+   });
+   owner.addEventListener('b737:flight-scenario-stopped',()=>{lastScenario=null;pending=null;});
+   const start=owner.B737UnifiedFlightScenarioV1?.getState?.();
+   if(start?.preset){lastScenario=[start.icao,start.runway,start.preset].join('|');preset(start.preset);}
+  }
+ }catch(_){}
+ nativeCoverChanged();
+ // When OH14 is mounted before the native API is exported, allow the
+ // initial queued operation to settle without any recurring manual override.
+ queueMicrotask(()=>{nativeCoverChanged();applyPending();});
+ return {get,set,applyPending,preset};
+}
+
 function configure(c,box){
  const state=statuses[c.id];
  const policy=window.B737GuardClosePolicy;
@@ -79,10 +169,12 @@ function configure(c,box){
  img.alt='';img.setAttribute('aria-hidden','true');
  const labels=[];
  const liveOH14=c.id==='emergency-exit-lights'&&currentMode==='overhead';
+ const oh14=liveOH14?createOH14LiveGuardBridge(document,window,(current,action)=>{
+  notify(c,{index:c.states.indexOf(current.value),closed:current.closed,effects:{}},action);
+ }):null;
  function printedState(){
   if(!liveOH14)return {closed:status.closed,value:c.states[status.index]};
-  const handle=document.querySelector('.oh14-top-hinge-guard .oh14-lever-hit');
-  return {closed:!handle||handle.disabled===true||!handle.getClientRects().length,value:handle?.dataset.state||null};
+  return oh14.get()||{closed:true,value:null};
  }
  function renderLabels(){
   const {closed,value}=printedState();
@@ -93,7 +185,7 @@ function configure(c,box){
  }
  function printedSet(value){
   if(printedState().closed)return false;
-  if(liveOH14)return document.querySelector('.oh14-top-hinge-guard .oh14-lever-hit')?._selectPrintedDetent?.(value)??false;
+  if(liveOH14)return oh14.set(value,false);
   return change('set',value);
  }
  if(liveOH14){
@@ -243,11 +335,27 @@ function configure(c,box){
  };
  btn._set=(position,close)=>{
   if(!c.states.includes(position))throw Error('Invalid detent '+c.id+' / '+position);
+  if(liveOH14){if(!oh14.set(position,close))throw Error('Live OH14 manipulation rejected');return;}
   if(status.closed)change('open');
   if(!change('set',position))throw Error('Guard manipulation rejected '+c.id);
   if(close)change('close');
  };
- btn._state=()=>({value:c.states[status.index],closed:status.closed,
+ // Crew restores the physical cover/detent via the real owner, never a synthetic click.
+ btn._crewApply=(value,mode)=>{
+  const current=btn._state();
+  if(!current||!value||typeof value.open!=='boolean'||!c.states.includes(value.value)||
+    (!value.open&&value.value!==c.closePolicy.target)||!['HOST_INTENT','FOLLOWER_SNAPSHOT'].includes(mode))return false;
+  if(current.closed===!value.open&&current.value===value.value)return true;
+  cancelGesture();
+  if(liveOH14)return oh14.set(value.value,!value.open);
+  if(mode==='FOLLOWER_SNAPSHOT'){
+   status={index:c.states.indexOf(value.value),closed:!value.open,effects:{...status.effects}};
+   render();return true;
+  }
+  if(status.closed&&value.open&&c.states[status.index]!==value.value)return false;
+  return change(!value.open?'close':status.closed?'open':'set',value.value);
+ };
+ btn._state=()=>liveOH14?oh14.get():({value:c.states[status.index],closed:status.closed,
    closeTarget:c.closePolicy.target,effects:{...status.effects}});
  img.onerror=()=>{errors.push('image:'+c.id+':'+img.src);report()};
  render();
@@ -335,6 +443,8 @@ function report(){
   masterImageFilesUnmodified:true};
  window.B737GuardOwner18={...q,inspect:()=>Object.fromEntries([...mounted].map(([id,node])=>[id,node._state()])),
   set:(id,value,close=false)=>{const node=mounted.get(id);if(!node)throw Error('Not mounted '+id);node._set(value,close);},
+  crewInspect:()=>Object.fromEntries([...mounted].flatMap(([id,node])=>{const v=node._state();return v?[[id,{guard:v.closed?'closed':'open',value:v.value}]]:[]})),
+  crewApply:(id,value,mode)=>mounted.get(id)?._crewApply(value,mode)===true,
   refresh:()=>refresh()};
  document.documentElement.dataset.ownerGuardInstalled=String(q.mounted);
  document.documentElement.dataset.ownerGuardComplete=String(q.isComplete);

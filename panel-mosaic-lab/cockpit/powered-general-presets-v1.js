@@ -22,7 +22,34 @@ function apply(state,{cruise=false,qrhPhase1=false,verticalSpeedFpm=0,targetAlti
  const set=(id,value)=>{if(!oh)return false;if(oh.getState()[id]!==value)oh.setScenarioSwitch(id,value);return oh.getState()[id]===value;};
  const pulse=(id,value)=>once(id,()=>oh?.setScenarioSwitch(id,value));
  const guardSet=(id,value,closed)=>{let s=guard?.inspect()?.[id];if(!s)return false;if(s.value!==value||s.closed!==closed)guard.set(id,value,closed);s=guard.inspect()[id];return s.value===value&&s.closed===closed;};
- attempt('BATTERY',()=>guardSet('battery-master','ON',true)&&elec()?.config?.batterySwitch===true);
+ // A persisted visual detent can already be ON even though the native
+ // electrical owner is still OFF. Recover through the same physical owner,
+ // not by setting bus voltages, clearing faults or declaring a fake readback.
+ attempt('BATTERY',()=>{
+  let physical=guard?.inspect()?.['battery-master'];
+  if(!physical){
+   once('BATTERY_GUARD_REFRESH',()=>guard?.refresh?.(),1000);
+   throw Error('Waiting for overhead battery guard to mount');
+  }
+  if(!eng?.startupSynchronized?.())throw Error('Waiting for electrical owner handshake');
+  if(physical.value!=='ON'||physical.closed!==true){
+   once('BATTERY_NATIVE_ON',()=>guard.set('battery-master','ON',true),1000);
+  }else if(elec()?.config?.batterySwitch!==true){
+   // Replay the real OFF/ON detent edge only during initial setup with both
+   // engines stopped. A stale ON command must not be deduplicated forever.
+   if(phases().engine1==='OFF'&&phases().engine2==='OFF'&&phases().apu==='OFF'){
+    once('BATTERY_NATIVE_REPLAY',()=>{
+     guard.set('battery-master','OFF',false);
+     if(guard.inspect()?.['battery-master']?.value!=='OFF')throw Error('Battery OFF detent not accepted');
+     guard.set('battery-master','ON',true);
+    },1500);
+   }
+  }
+  physical=guard.inspect()?.['battery-master'];
+  if(physical?.value!=='ON'||physical.closed!==true)throw Error('Battery switch ON/closed acknowledgement missing');
+  if(elec()?.config?.batterySwitch!==true)throw Error('Native electrical owner has not acknowledged BATTERY ON');
+  return true;
+ });
  const common={'yaw-damper':'ON','galley':'OFF','pitot-a':'ON','pitot-b':'ON','vhf-nav':'NORMAL','irs-transfer':'NORMAL','efi-transfer':'NORMAL','equip-cooling-supply':'NORMAL','equip-cooling-exhaust':'NORMAL','no-smoking':'ON','fasten-belts':'ON','window-l-side':'ON','window-l-fwd':'ON','window-r-fwd':'ON','window-r-side':'ON','hyd-eng-1':'ON','hyd-eng-2':'ON','hyd-elec-1':'ON','hyd-elec-2':'ON','fuel-1-aft':'ON','fuel-1-fwd':'ON','fuel-2-aft':'ON','fuel-2-fwd':'ON','wing-anti-ice':'OFF','engine-anti-ice-1':'OFF','engine-anti-ice-2':'OFF','bleed-eng-1':'ON','bleed-eng-2':'ON','isolation-valve':'AUTO'};
  for(const [id,v] of Object.entries(common))attempt(id,()=>set(id,v),!['galley','pitot-a','pitot-b'].includes(id));
  for(const id of ['flight-control-a','flight-control-b','spoiler-a','spoiler-b'])attempt(id,()=>guardSet(id,'ON',true),true);
@@ -130,7 +157,35 @@ function apply(state,{cruise=false,qrhPhase1=false,verticalSpeedFpm=0,targetAlti
   win.B737CockpitLights?.setInputs?.({trailingFlaps:target,leadingEdge:target>=10?'FULL':target?'INTERMEDIATE':'RETRACTED',leCenterPowered:le.center.power,leDirectValid:true,leDirectTransit:le.center.transit,leDirectExtended:le.center.extended});
   return true;
  },!powered);
- attempt('AUTOBRAKE_RTO',()=>{const a=win.B737AutobrakeUnified;if(!a)return false;const target=state.qrhSetup?.autobrake??(cruise?'OFF':'RTO');if(a.getState().selector!==target)a.setSelector(target);return a.getState().selector===target;},true);
+ const brakeTarget=state.qrhSetup?.autobrake??(cruise?'OFF':'RTO');
+ const takeoffRto=takeoff&&brakeTarget==='RTO';
+ attempt('AUTOBRAKE_RTO',()=>{
+  const a=win.B737AutobrakeUnified;if(!a)throw Error('Autobrake owner not available');
+  // Other presets retain their prior selection behavior.
+  if(!takeoffRto){if(a.getState().selector!==brakeTarget)a.setSelector(brakeTarget);return a.getState().selector===brakeTarget;}
+  // RTO is the last takeoff configuration step, after actual power and
+  // hydraulic/brake readbacks. Selecting it prematurely latches FAILED.
+  if(!check.GEN_1||!check.GEN_2||!check.THROTTLES_IDLE||!check.GEAR_DOWN)
+   throw Error('Waiting for generators, idle throttles and gear down');
+  a.updateSensors?.({});
+  let current=a.getState(),input=current?.inputs;
+  const e=elec(),dc2=e&&win.B737ElectricalV7?.evaluate(e)?.bus?.dc2===true;
+  const valid=dc2===true&&input?.onGround===true&&input.electricalAvailable===true&&
+   input.antiskidOn===true&&input.antiskidFault===false&&input.hydraulicBAvailable===true&&
+   input.normalBrakesOperative===true&&input.autobrakeFault===false&&input.solenoidPressurePsi<=1000;
+  if(!valid)throw Error('Waiting for DC BUS 2, anti-skid, HYD B and normal brakes');
+  // Re-arm through the existing selector, only if healthy. Never clear a
+  // genuine brake fault, change a CB or directly extinguish an annunciator.
+  if(current.selector==='RTO'&&['FAILED','DISARMED'].includes(current.phase)){
+   once('RTO_NATIVE_REARM',()=>{a.setSelector('OFF');a.setSelector('RTO');},1500);
+  }else if(current.selector!=='RTO'){
+   once('RTO_NATIVE_SELECT',()=>a.setSelector('RTO'),1500);
+  }
+  current=a.getState();
+  if(current?.selector!=='RTO'||['FAILED','DISARMED'].includes(current.phase)||current.disarmLight!==false)
+   throw Error('Waiting for native RTO armed and AUTO BRAKE DISARM light off');
+  return true;
+ },!takeoffRto);
  attempt('MCP',()=>{
   const a=win.B737McpAFDSBridgeV1;
   if(!a?.applyGroundPreset)throw Error('MCP owner API not available');
@@ -157,7 +212,7 @@ function apply(state,{cruise=false,qrhPhase1=false,verticalSpeedFpm=0,targetAlti
   return true;
  },!powered);
  const coreReady=Object.values(check).every(Boolean),missing=Object.keys(check).filter(k=>!check[k]),pending=Object.keys(optional).filter(k=>!optional[k]);
- const done=coreReady&&pending.length===0,expired=Date.now()-started>=30000;
+ const done=coreReady&&pending.length===0,expired=Date.now()-started>=(win.B737CrewWelcomePreparingV1===true?90000:30000);
  status={state:state.preset,complete:done,coreReady,settled:done||expired,timedOut:expired&&!done,missing,pending,checks:{...check,...optional},reasons:{...reasons},observed:{phase:{...phases()},source:{...elec()?.source},battery:elec()?.config?.batterySwitch}};
  const node=win.document.getElementById('flightScenarioStatus');
  if(node)node.textContent=state.preset.replaceAll('_',' ')+' · '+(done?'OWNER CHECKS PASSED':(expired?'INCOMPLETE — ':'CONFIGURING — ')+[...missing,...pending].map(k=>k+(reasons[k]?': '+reasons[k]:'')).join(', '));

@@ -150,24 +150,44 @@ function button(id,name,x,y,on,w=97,hh=62){
  end();hit(id,name,x,y,w+12,hh+22)
 }
 function pushpin(id,name,x,y,r=35){
- loc(x,y);circle(0,0,r,rg(0,3,r,'#080909','#1c2026','#353c46'),ink,3.5);shadow(0,0,17);
- circle(0,0,19,'#0d0e13');circle(0,-2,16,v(-16,30,'#d4d4cc','#40464d','#24272a','#a1a2a3'));
- g.translate(0,pressed===id?0:-4);
- circle(0,0,12,rg(-3,-5,16,'#4b5053','#15181a','#050606'),'#101011',2);
- end();hit(id,name,x,y,r*2+13,r*2+13)
+ loc(x,y);
+ // The white printed circumference lies directly on the metal panel.
+ // No solid black disc or artificial wide dark backing.
+ circle(0,0,r,null,ink,2.7);
+ const k=pressed===id?.90:1;
+ g.save();g.scale(k,k);
+ if(tex.roundPush?.naturalWidth){
+  // tightly cropped original photographic button face, concentric pivot
+  g.drawImage(tex.roundPush,19,23,49,48,-19,-19,38,38);
+ }else{
+  circle(0,0,16,rg(-4,-4,20,'#a0a2a2','#65686b','#43474a'),'#64676a',1.1);
+  circle(0,0,10,rg(-2,-3,13,'#484b4e','#1e2225','#0f1213'),'#a5a8a8',1);
+ }
+ end();end();hit(id,name,x,y,r*2+13,r*2+13)
 }
+/* Precisely centered orthographic face cutouts from the installed photo
+ * components. No perspective projection, eccentric center, stretched side
+ * or simulated lower wall. ALL face markings rotate around one pivot. */
+const orthographic={
+ crsL:{asset:'courseFront',crop:[47,5,405,411]},
+ crsR:{asset:'courseFront',crop:[47,5,405,411]},
+ hdg:{asset:'headingFront',crop:[12,12,456,456]},
+ spd:{asset:'speedFront',crop:[10,4,460,472]},
+ alt:{asset:'altitudeFront',crop:[5,0,475,476],legend:'SEL'}
+};
 function dial(id,name,x,y,r,imageName,angle,graphic){
- loc(x,y);shadow(2,6,r*1.1);
- circle(0,2,r*.92,'#0e1013');
- let k=tex[imageName],a=r*1.31;
- g.save();g.rotate(rad(angle%360));if(k?.naturalWidth)g.drawImage(k,-a,-a,a*2,a*2);end();
- loc(0,0,rad(angle));g.translate(1,-.21*r);g.scale(r/46,r/46);
- if(graphic==='plane')line([0,-24,3,-20,4,-6,22,5,22,9,4,5,3,15,10,20,10,22,0,20,-10,22,-10,20,-3,15,-4,5,-22,9,-22,5,-4,-6,-3,-20],null,0,'#b7402c');
- if(graphic==='triangle')line([0,-21,19,13,-19,13,0,-21,2,-18],'#e2e1d4',5);
- if(graphic==='sel')text('SEL',0,0,22,'#21262d',700,49);
- if(graphic==='spd')line([-13,6,-7,6,-3,-5,3,-5,7,-11,13,-11],'#665f54',2.2);
+ loc(x,y);
+ // Symmetric recessed contact edge directly at the knob perimeter.
+ circle(0,0,r*1.025,'#36393b','#555759',1.0);
+ const spec=orthographic[id],im=spec?tex[spec.asset]:tex[imageName];
+ g.save();g.rotate(rad(angle%360));
+ if(spec&&im?.naturalWidth){
+  const [sx,sy,sw,sh]=spec.crop;
+  g.drawImage(im,sx,sy,sw,sh,-r,-r,r*2,r*2);
+  if(spec.legend)text(spec.legend,0,0,r*.41,'#292a29',700,r*1.04);
+ }else if(im?.naturalWidth)g.drawImage(im,-r,-r,r*2,r*2);
  end();
- if(state.night)circle(0,-2,r*1.05,'#0e090665');
+ if(state.night)circle(0,0,r,'#0e090655');
  end();hit(id,name,x,y,r*2.23,r*2.34,'dial',{radius:r*1.16})
 }
 function fd(id,x,on,master){
@@ -229,6 +249,56 @@ function wheel(){
  text('DN',55,-82,19);text('UP',55,84,19);line([-92,71,-42,71],ink,3);
  end();hit('vs','Vertical speed',1652,218,118,212,'wheel')
 }
+/* Paddle housing dimensions and silver/green rectangular thumb piece follow
+ * the classic A/P ENGAGE visual reference. Existing detents and the hitbox
+ * are unchanged. Texture is derived from the already-approved physical bar.
+ * The cap is a rigid piece, with one fixed pivot and three actual positions. */
+function drawPaddle(x,side,pos){
+ pos=clamp(pos,0,2);
+ loc(x,0);
+ // Thin white painted border, recessed matte cavity and subtle, narrow lips.
+ box(-28,67,56,246,2,null,ink,2.7);
+ box(-24,71,48,238,2,'#27292a','#484b4c',1);
+ box(-20,75,40,230,3,h(-20,40,'#36383a','#151719','#16181a','#1c1e20','#36383b'));
+ box(-15,80,30,220,2,'#131517');
+ // Fine photographic surface grain rather than a shiny computer-generated rail.
+ if(tex.barUp?.naturalWidth){
+  g.save();g.globalAlpha=.34;g.beginPath();g.roundRect(-14,81,28,218,2);g.clip();
+  g.drawImage(tex.barUp,78,12,390,60,-14,81,28,218);end();
+ }
+ line([-19,79,-19,300],'#a4a5a62b',1);
+ line([18,79,18,300],'#08090a8e',1);
+ // Guide stop and exposed pin, naturally recessed at fixed positions.
+ box(-11,80,22,11,2,v(80,11,'#c4c6c3','#7b8080','#4b4e4d'),'#222424',1);
+ box(-11,289,22,9,2,v(289,9,'#484a49','#757774','#363837'),'#161818',1);
+ const y=[292,189,90][pos],pivot=189,capX=-side*8;
+ const d=y<=pivot?-1:1,shaftEnd=y-d*13;
+ // The black phenolic lever projects from one pivot, in the direction of the
+ // selected detent. Its side edge is visible, not a moving metallic slider.
+ circle(0,pivot,9,rg(-3,pivot-2,12,'#545657','#2b2d2e','#131516'),'#27292a',1);
+ line([-8,pivot-5,-15,shaftEnd,15,shaftEnd,8,pivot+5],null,1,h(-15,30,'#3b3e3e','#232626','#191b1c','#161818','#414344'));
+ line([-8,pivot,-13,shaftEnd],'#9496942f',1.3);
+ // Actual black material on the upper plane of the paddle, tapered side profile.
+ loc(capX,y);
+ const depth=pos===0?15:pos===2?10:12,back=-depth-10;
+ line([-38,-8,-29,back,29,back,38,-8],null,1,'#16191a');
+ if(tex.barUp?.naturalWidth){
+  g.save();g.beginPath();g.moveTo(-38,-8);g.lineTo(-29,back);g.lineTo(29,back);g.lineTo(38,-8);g.closePath();g.clip();
+  g.globalAlpha=.62;g.drawImage(tex.barUp,90,18,350,51,-38,back,76,-8-back);end();
+ }
+ line([-38,-8,-29,back,29,back,38,-8],'#515454',1.05);
+ // Rectangular aluminum and green painted ends, like the photographed cap.
+ box(-38,-8,76,23,2,'#b4b7b5','#444745',1.05);
+ const greenX=side<0?0:-38;
+ box(greenX,-7,37,21,1,v(-7,21,'#6c976f','#659065','#527d57'),'#47654a',.8);
+ const metalX=side<0?-38:0;
+ box(metalX+1,-7,36,21,1,h(metalX,37,'#9da3a0','#d5d8d4','#b9bcb9','#a5aaa6'));
+ line([-36,-7,36,-7],'#e8ece360',.9);
+ line([-37,14,37,14],'#343837',1);
+ circle(-side*36,5,3,rg(-side*36-1,4,4,'#c2c4bf','#747a75','#343937'));
+ end();end()
+}
+
 function ap(){
  let c=1827;text('A/P ENGAGE',c,21,22,ink,600,210);
  let paddle=state.model==='paddle';
@@ -236,16 +306,7 @@ function ap(){
   let chan=f===-1?'A':'B',id='ap'+chan,x=c+f*(paddle?74:69);
   text(chan,x,50,23);
   if(paddle){
-   box(x-28,67,56,246,3,'#22252b',ink,3.4);box(x-20,73,40,232,6,h(x-20,40,'#393c42','#0a0b0c','#060708','#08090a','#434449'),'#121216',2);
-   let pos=state[id],y=[292,189,90][pos],dir=pos===2?1:-1;
-   box(x-13,82,26,219,6,v(82,219,'#a2a7a9','#111216','#000','#060606','#08090b','#555557'));
-   shadow(x,y,34);
-   line([x-6,188,x-14,y,x+14,y,x+6,188],null,1,h(x-14,28,'#565c64','#22262d','#0b0d0f','#07090b','#636877'));
-   loc(x-f*9,y);box(-39,-18,78,40,5,'#0a0d11','#080a0d',2);
-   line([-39,-18,39,-18,33,-18+dir*14,-31,-18+dir*14],null,0,'#303338');
-   box(-38,-14,76,30,3,h(-38,76,'#7d8187','#f2f3ef','#bec5ca','#c0c6cb','#737982'),'#25272a',1.4);
-   box(-16-f*13,-14,32,30,1,v(-14,30,'#6fa969','#257236','#25532d'),'#12391b',1.1);grain(.20);
-   line([-34,-13,33,-13],'#fff6',1.7);end();
+   drawPaddle(x,f,state[id]);
    hit(id,'A/P '+chan,x-f*5,183,90,278,'lever')
   }else{
    button(id+'2','CMD '+chan,x,93,state[id]===2,71,55);
@@ -392,6 +453,11 @@ function paintPart(id,all=false){
 const base=new URL('../../practice/glareshield/assets/',doc.currentScript.src);
 const oldBase=new URL('./assets/mcp-switches/',doc.currentScript.src);
 const realSources={
+ courseFront:new URL('retina/course-480.webp',oldBase).href,
+ headingFront:new URL('retina/heading-sel-480.webp',oldBase).href,
+ speedFront:new URL('retina/ias-480.webp',oldBase).href,
+ altitudeFront:new URL('retina/altitude-480.webp',oldBase).href,
+ roundPush:new URL('ROUND_PUSH_80.webp',oldBase).href,
  plate:new URL('../assets/locked/2026-10-23/B737_MCP_Blank_Panel.png',doc.currentScript.src).href,
  fdOn:new URL('native/FD_ON_NATIVE.png',oldBase).href,fdOff:new URL('native/FD_OFF_NATIVE.png',oldBase).href,
  atOn:new URL('AT_ARM_ON_MCP.webp',oldBase).href,atOff:new URL('AT_ARM_OFF_MCP_V2.webp',oldBase).href,

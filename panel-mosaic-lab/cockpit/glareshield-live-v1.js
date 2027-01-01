@@ -149,45 +149,32 @@ function button(id,name,x,y,on,w=97,hh=62){
  for(let dy of [-10,8]){circle(0,dy,6,lit?'#bdff6a':'#131619','#181b1d88');if(lit)circle(0,dy,3.8,'#edffbe')}
  end();hit(id,name,x,y,w+12,hh+22)
 }
-function pushpin(id,name,x,y,r=35){
- loc(x,y);
- // The white printed circumference lies directly on the metal panel.
- // No solid black disc or artificial wide dark backing.
- circle(0,0,r,null,ink,2.7);
- const k=pressed===id?.90:1;
- g.save();g.scale(k,k);
- if(tex.roundPush?.naturalWidth){
-  // tightly cropped original photographic button face, concentric pivot
-  g.drawImage(tex.roundPush,19,23,49,48,-19,-19,38,38);
- }else{
-  circle(0,0,16,rg(-4,-4,20,'#a0a2a2','#65686b','#43474a'),'#64676a',1.1);
-  circle(0,0,10,rg(-2,-3,13,'#484b4e','#1e2225','#0f1213'),'#a5a8a8',1);
- }
- end();end();hit(id,name,x,y,r*2+13,r*2+13)
+/* Replace all small controls with true-alpha, freshly designed, high-resolution
+ * raster cutouts. Only the printed white circumference is drawn because it is
+ * part of the faceplate, not the button. No vector or procedural button body. */
+function drawRaster(im,x,y,w,h,flip=false){
+ if(!im?.naturalWidth||!im.naturalHeight)return false;
+ g.save();g.translate(x,y);if(flip)g.scale(-1,1);g.drawImage(im,-w/2,-h/2,w,h);g.restore();return true;
 }
-/* Precisely centered orthographic face cutouts from the installed photo
- * components. No perspective projection, eccentric center, stretched side
- * or simulated lower wall. ALL face markings rotate around one pivot. */
-const orthographic={
- crsL:{asset:'courseFront',crop:[47,5,405,411]},
- crsR:{asset:'courseFront',crop:[47,5,405,411]},
- hdg:{asset:'headingFront',crop:[12,12,456,456]},
- spd:{asset:'speedFront',crop:[10,4,460,472]},
- alt:{asset:'altitudeFront',crop:[5,0,475,476],legend:'SEL'}
-};
+function drawFitted(im,x,y,maxW,maxH,flip=false){
+ if(!im?.naturalWidth||!im.naturalHeight)return false;
+ const scale=Math.min(maxW/im.naturalWidth,maxH/im.naturalHeight);
+ return drawRaster(im,x,y,im.naturalWidth*scale,im.naturalHeight*scale,flip);
+}
+function pushpin(id,name,x,y,r=35){
+ loc(x,y);circle(0,0,r,null,ink,2.7);
+ const size=pressed===id?34:38;
+ drawFitted(tex.roundPush,0,0,size,size);
+ end();hit(id,name,x,y,r*2+13,r*2+13)
+}
+const orthographic={crsL:'courseFront',crsR:'courseFront',hdg:'headingFront',spd:'speedFront',alt:'altitudeFront'};
 function dial(id,name,x,y,r,imageName,angle,graphic){
- loc(x,y);
- // Symmetric recessed contact edge directly at the knob perimeter.
- circle(0,0,r*1.025,'#36393b','#555759',1.0);
- const spec=orthographic[id],im=spec?tex[spec.asset]:tex[imageName];
- g.save();g.rotate(rad(angle%360));
- if(spec&&im?.naturalWidth){
-  const [sx,sy,sw,sh]=spec.crop;
-  g.drawImage(im,sx,sy,sw,sh,-r,-r,r*2,r*2);
-  if(spec.legend)text(spec.legend,0,0,r*.41,'#292a29',700,r*1.04);
- }else if(im?.naturalWidth)g.drawImage(im,-r,-r,r*2,r*2);
- end();
- if(state.night)circle(0,0,r,'#0e090655');
+ loc(x,y);g.save();
+ // The artwork was photographed on-axis; move the entire image, including its
+ // engraved marking, about its image center. Never draw a sloped rim.
+ g.rotate(rad(angle%360));
+ drawFitted(tex[orthographic[id]]||tex[imageName],0,0,r*2,r*2);
+ end();if(state.night)circle(0,0,r,'#0e090655');
  end();hit(id,name,x,y,r*2.23,r*2.34,'dial',{radius:r*1.16})
 }
 function fd(id,x,on,master){
@@ -253,52 +240,33 @@ function wheel(){
  * the classic A/P ENGAGE visual reference. Existing detents and the hitbox
  * are unchanged. Texture is derived from the already-approved physical bar.
  * The cap is a rigid piece, with one fixed pivot and three actual positions. */
+/* Entire assembly is raster: generated high-resolution socket, real-textured
+ * black stem, and separately photographed green/aluminum front grip. The
+ * existing three native detents drive its position without introducing a
+ * simulated mode or changing the engine. A and B share mirror-image heads. */
 function drawPaddle(x,side,pos){
  pos=clamp(pos,0,2);
  loc(x,0);
- // Thin white painted border, recessed matte cavity and subtle, narrow lips.
+ circle(0,0,0,null);
+ // The real faceplate's white printed rectangle remains behind the cutout.
  box(-28,67,56,246,2,null,ink,2.7);
- box(-24,71,48,238,2,'#27292a','#484b4c',1);
- box(-20,75,40,230,3,h(-20,40,'#36383a','#151719','#16181a','#1c1e20','#36383b'));
- box(-15,80,30,220,2,'#131517');
- // Fine photographic surface grain rather than a shiny computer-generated rail.
- if(tex.barUp?.naturalWidth){
-  g.save();g.globalAlpha=.34;g.beginPath();g.roundRect(-14,81,28,218,2);g.clip();
-  g.drawImage(tex.barUp,78,12,390,60,-14,81,28,218);end();
- }
- line([-19,79,-19,300],'#a4a5a62b',1);
- line([18,79,18,300],'#08090a8e',1);
- // Guide stop and exposed pin, naturally recessed at fixed positions.
- box(-11,80,22,11,2,v(80,11,'#c4c6c3','#7b8080','#4b4e4d'),'#222424',1);
- box(-11,289,22,9,2,v(289,9,'#484a49','#757774','#363837'),'#161818',1);
+ drawFitted(tex.paddleSlot,0,190,51,238);
  const y=[292,189,90][pos],pivot=189,capX=-side*8;
- const d=y<=pivot?-1:1,shaftEnd=y-d*13;
- // The black phenolic lever projects from one pivot, in the direction of the
- // selected detent. Its side edge is visible, not a moving metallic slider.
- circle(0,pivot,9,rg(-3,pivot-2,12,'#545657','#2b2d2e','#131516'),'#27292a',1);
- line([-8,pivot-5,-15,shaftEnd,15,shaftEnd,8,pivot+5],null,1,h(-15,30,'#3b3e3e','#232626','#191b1c','#161818','#414344'));
- line([-8,pivot,-13,shaftEnd],'#9496942f',1.3);
- // Actual black material on the upper plane of the paddle, tapered side profile.
- loc(capX,y);
- const depth=pos===0?15:pos===2?10:12,back=-depth-10;
- line([-38,-8,-29,back,29,back,38,-8],null,1,'#16191a');
- if(tex.barUp?.naturalWidth){
-  g.save();g.beginPath();g.moveTo(-38,-8);g.lineTo(-29,back);g.lineTo(29,back);g.lineTo(38,-8);g.closePath();g.clip();
-  g.globalAlpha=.62;g.drawImage(tex.barUp,90,18,350,51,-38,back,76,-8-back);end();
+ const dx=capX,dy=y-pivot,L=Math.hypot(dx,dy);
+ if(L>12){
+  // Photographed stem extends only from its fixed pivot to the selected cap;
+  // the visible part is confined inside the existing physical recess.
+  g.save();g.beginPath();g.roundRect(-24,72,48,236,2);g.clip();
+  g.translate(0,pivot);g.rotate(Math.atan2(-dx,dy));
+  const stemH=Math.max(12,L-5);
+  drawRaster(tex.paddleStem,0,stemH/2,19,stemH);
+  end();
  }
- line([-38,-8,-29,back,29,back,38,-8],'#515454',1.05);
- // Rectangular aluminum and green painted ends, like the photographed cap.
- box(-38,-8,76,23,2,'#b4b7b5','#444745',1.05);
- const greenX=side<0?0:-38;
- box(greenX,-7,37,21,1,v(-7,21,'#6c976f','#659065','#527d57'),'#47654a',.8);
- const metalX=side<0?-38:0;
- box(metalX+1,-7,36,21,1,h(metalX,37,'#9da3a0','#d5d8d4','#b9bcb9','#a5aaa6'));
- line([-36,-7,36,-7],'#e8ece360',.9);
- line([-37,14,37,14],'#343837',1);
- circle(-side*36,5,3,rg(-side*36-1,4,4,'#c2c4bf','#747a75','#343937'));
- end();end()
+ // Body of the cap stays high-resolution; only its position changes. Mirror
+ // the left-hand component for right-hand paddle, including green end.
+ drawFitted(tex.paddleCap,capX,y,80,40,side>0);
+ end()
 }
-
 function ap(){
  let c=1827;text('A/P ENGAGE',c,21,22,ink,600,210);
  let paddle=state.model==='paddle';
@@ -439,7 +407,7 @@ function wing(side,whole=false){
 }
 function paintPart(id,all=false){
  part=id;seed=3113;hits[id]=[];
- let m=id==='m',scale=m?1.05:1,w=m?2232:all?1720:1190,hh=m?413:all?474:406,ox=m?20:id==='l'?w-2:2,oy=m?47:49;
+ let m=id==='m',scale=m?1.60:1,w=m?2232:all?1720:1190,hh=m?413:all?474:406,ox=m?20:id==='l'?w-2:2,oy=m?47:49;
  let c=art[id]?.c;if(!c||c.width!==Math.round(w*scale)||c.height!==Math.round(hh*scale))c=surface(Math.round(w*scale),Math.round(hh*scale));
  g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
  g.scale(c.width/w,c.height/hh);g.translate(ox,oy);g.lineJoin='round';g.lineCap='round';
@@ -453,11 +421,14 @@ function paintPart(id,all=false){
 const base=new URL('../../practice/glareshield/assets/',doc.currentScript.src);
 const oldBase=new URL('./assets/mcp-switches/',doc.currentScript.src);
 const realSources={
- courseFront:new URL('retina/course-480.webp',oldBase).href,
- headingFront:new URL('retina/heading-sel-480.webp',oldBase).href,
- speedFront:new URL('retina/ias-480.webp',oldBase).href,
- altitudeFront:new URL('retina/altitude-480.webp',oldBase).href,
- roundPush:new URL('ROUND_PUSH_80.webp',oldBase).href,
+ courseFront:new URL('./assets/glareshield-hd-v1/course.webp',doc.currentScript.src).href,
+ headingFront:new URL('./assets/glareshield-hd-v1/heading.webp',doc.currentScript.src).href,
+ speedFront:new URL('./assets/glareshield-hd-v1/ias.webp',doc.currentScript.src).href,
+ altitudeFront:new URL('./assets/glareshield-hd-v1/altitude.webp',doc.currentScript.src).href,
+ roundPush:new URL('./assets/glareshield-hd-v1/round-push.webp',doc.currentScript.src).href,
+ paddleSlot:new URL('./assets/glareshield-hd-v1/paddle-slot.webp',doc.currentScript.src).href,
+ paddleCap:new URL('./assets/glareshield-hd-v1/paddle-cap.webp',doc.currentScript.src).href,
+ paddleStem:new URL('./assets/glareshield-hd-v1/paddle-stem.webp',doc.currentScript.src).href,
  plate:new URL('../assets/locked/2026-10-23/B737_MCP_Blank_Panel.png',doc.currentScript.src).href,
  fdOn:new URL('native/FD_ON_NATIVE.png',oldBase).href,fdOff:new URL('native/FD_OFF_NATIVE.png',oldBase).href,
  atOn:new URL('AT_ARM_ON_MCP.webp',oldBase).href,atOff:new URL('AT_ARM_OFF_MCP_V2.webp',oldBase).href,

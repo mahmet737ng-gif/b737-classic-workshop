@@ -302,7 +302,9 @@ const FAILURE_ACRONYMS=new Set('A B C D E F G H I J K L M N O P Q R S T U V W X 
 function failuresReadableLabel(raw){
  let s=String(raw??'').trim().replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ')
   .replace(/\b(ENGINE|ENG|BLEED|PACK|PUMP|GEN|BUS|TR)(\d+)\b/gi,'$1 $2')
-  .replace(/\b([LR])VALVE\b/gi,'$1 valve').replace(/\b([LR])PUMP\b/gi,'$1 pump');
+  .replace(/\b([LR])VALVE\b/gi,'$1 valve').replace(/\b([LR])PUMP\b/gi,'$1 pump')
+  .replace(/\b([LR])FAILED\b/gi,(_,side)=>(side.toUpperCase()==='L'?'left':'right')+' failed')
+  .replace(/\b([LR])FAIL\b/gi,(_,side)=>(side.toUpperCase()==='L'?'left':'right')+' fail');
  // Preserve acronyms, aircraft registrations, numerical codes and side
  // designations; only ordinary all-uppercase prose is changed.
  let first=true;
